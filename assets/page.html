@@ -76,7 +76,7 @@ section,header{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .box:checked::after{content:"";width:7px;height:13px;margin-top:-3px;border:solid var(--on-accent);border-width:0 3px 3px 0;transform:rotate(45deg)}
 .list{border-top:1px solid var(--line)}
 .list>li{border-bottom:1px solid var(--line)}
-.row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:4px 12px;align-items:start;padding:11px 2px;min-height:48px;cursor:pointer}
+.row{display:grid;grid-template-columns:26px minmax(120px,1fr) auto;gap:4px 12px;align-items:start;padding:11px 2px;min-height:48px;cursor:pointer}
 .row.step{grid-template-columns:26px 1.5rem minmax(0,1fr)}
 .stepn{font-weight:750;color:var(--muted);text-align:end}
 .txt{overflow-wrap:anywhere}
@@ -112,7 +112,7 @@ summary::-webkit-details-marker{display:none}
 /* navigation: a thumb-reach bar on phones, a top bar on wide screens */
 #nav{position:fixed;z-index:3;inset:auto 0 0;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 #nav ul{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);max-width:46rem;margin:0 auto}
-#nav a{display:grid;justify-items:center;align-content:center;gap:3px;height:64px;font-size:.78rem;font-weight:600;color:var(--muted);text-decoration:none;border-radius:10px}
+#nav a{display:grid;justify-items:center;align-content:center;gap:3px;height:64px;font-size:min(.78rem,3.9vw);font-weight:600;color:var(--muted);text-decoration:none;border-radius:10px}
 #nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 #nav a[aria-current]{color:var(--fg)}
 #nav a[aria-current] svg{color:var(--accent);stroke-width:2.4}
@@ -173,10 +173,11 @@ summary::-webkit-details-marker{display:none}
 /* the week */
 .week>li{border-bottom:1px solid var(--line)}
 .week>li:first-child{border-top:1px solid var(--line)}
-.week a{display:grid;grid-template-columns:3.2rem minmax(0,1fr) auto;gap:4px 12px;padding:11px 0;text-decoration:none;min-height:56px}
-.week .cur a{border-inline-start:4px solid var(--accent);padding-inline-start:8px}
+.week a{display:grid;grid-template-columns:3.2rem minmax(120px,1fr) auto;gap:4px 12px;padding:11px 0;text-decoration:none;min-height:56px}
+.week .cur a{border-inline-start:4px solid var(--accent);padding-inline-start:8px;margin-inline-start:-12px}
 .week .wd b{display:block}
 .week .wd small,.week .kc small{color:var(--muted)}
+.week .kc{overflow-wrap:anywhere}
 .week .dishes{display:flex;flex-wrap:wrap;gap:3px 14px;align-content:start;overflow-wrap:anywhere}
 .what,.dishes{hyphens:auto;-webkit-hyphens:auto;hyphenate-limit-chars:12 4 4}
 .week .dishes>span{display:inline-flex;align-items:baseline;gap:7px}
@@ -223,6 +224,7 @@ th{hyphens:auto;-webkit-hyphens:auto;overflow-wrap:anywhere;vertical-align:botto
 .timer.run-on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .recipes a{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:11px 0;min-height:56px;text-decoration:none}
 .recipes b{font-weight:700}
+.pq{position:relative;overflow-x:auto}                                  /* large text: the table scrolls, not the page */
 .aa td:last-child{width:38%}
 .aa .weak{color:var(--low);font-weight:700}
 .aabar{position:relative;height:9px;border-radius:5px;background:var(--tint)}
@@ -748,7 +750,7 @@ function proteinQuality(x) {
   if (!x.score) return html`<section><h3>${t("protein_quality")}</h3><p>${x.noProtein || t("aa_none")}</p></section>`;
   const full = p >= lo && leu >= 2.5;
   // the comparison with a meal's protein target is always per portion, whatever amount the table shows
-  return html`<section><h3>${t("protein_quality")}</h3><p>${p < 12 ? x.smallNote || t("aa_small") : t(full ? "aa_full" : "aa_part", {p: fmt(p), leu: fmt(leu, 1), lo: fmt(lo), hi: fmt(hi)})}</p>
+  return html`<section class="pq"><h3>${t("protein_quality")}</h3><p>${p < 12 ? x.smallNote || t("aa_small") : t(full ? "aa_full" : "aa_part", {p: fmt(p), leu: fmt(leu, 1), lo: fmt(lo), hi: fmt(hi)})}</p>
     <table class="aa num"><thead><tr><th>${t("amino_acid")}</th><th>${t("amount")}</th><th>${t("score")}</th><th><span class="sr">${t("score")}</span></th></tr></thead><tbody>${AAROWS.map(([k, from]) => {
       const s = num(x.score.scores[k]), weak = k === x.score.limiting && s < 100;
       return html`<tr class="${cls(weak && "weak")}"><td>${t("aa_" + k)}</td><td>${fmt(from.reduce((a, y) => a + num(x.aa[y]), 0) * f, 2)} g</td><td>${s} %</td><td><div class="aabar"><i style="width:${Math.min(s, 150) / 1.5}%"></i><u></u></div></td></tr>`; })}</tbody></table>

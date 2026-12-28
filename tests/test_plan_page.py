@@ -733,20 +733,32 @@ class Layout(PageCase):
 
     def test_nothing_is_wider_than_a_small_phone(self):
         page = self.open(viewport={"width": 320, "height": 640})
+        for spacing in ("normal", ".07em"):                                 # the page uses the system's font: some are this much wider
+            page.evaluate("s => { document.body.style.letterSpacing = s; }", spacing)
+            for route in self.VIEWS:
+                where = (route, spacing)
+                self.go(page, route)
+                self.unfold(page)
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320, where)
+                outside = page.evaluate("""[...document.querySelectorAll('#view *')].filter(e => { const r = e.getBoundingClientRect();
+                    return r.width && (r.right > 321 || r.left < -1) && !e.closest('.chips, .sr'); }).map(e => e.outerHTML.slice(0, 90))""")
+                self.assertEqual(outside, [], where)
+                narrow = page.evaluate("""[...document.querySelectorAll('.txt, .what, .dishes, .loose > span:first-child, .recipes a.hue > span:nth-child(2)')]
+                    .filter(e => e.checkVisibility() && e.getBoundingClientRect().width < 120).map(e => e.outerHTML.slice(0, 90))""")
+                self.assertEqual(narrow, [], where)
+                spills = page.evaluate("""[...document.querySelectorAll('h1, .what, .txt, .dishes, .dish > *, .facts li > *, .recipes a > *, summary > *')]
+                    .filter(e => e.checkVisibility() && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1)
+                    .map(e => e.outerHTML.slice(0, 90))""")               # a long word runs into the column beside it
+                self.assertEqual(spills, [], where)
+
+    def test_larger_text_fits_a_small_phone(self):
+        page = self.open(viewport={"width": 320, "height": 640})
+        page.evaluate("document.documentElement.style.fontSize = '150%'")
+        self.assertEqual(page.evaluate("[...document.querySelectorAll('#nav a')].filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent)"), [])
         for route in self.VIEWS:
             self.go(page, route)
             self.unfold(page)
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320, route)
-            outside = page.evaluate("""[...document.querySelectorAll('#view *')].filter(e => { const r = e.getBoundingClientRect();
-                return r.width && (r.right > 321 || r.left < -1) && !e.closest('.chips, .sr'); }).map(e => e.outerHTML.slice(0, 90))""")
-            self.assertEqual(outside, [], route)
-            narrow = page.evaluate("""[...document.querySelectorAll('.txt, .what, .dishes, .loose > span:first-child, .recipes a.hue > span:nth-child(2)')]
-                .filter(e => e.checkVisibility() && e.getBoundingClientRect().width < 120).map(e => e.outerHTML.slice(0, 90))""")
-            self.assertEqual(narrow, [], route)
-            spills = page.evaluate("""[...document.querySelectorAll('h1, .what, .txt, .dishes, .dish > *, .facts li > *, .recipes a > *, summary > *')]
-                .filter(e => e.checkVisibility() && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1)
-                .map(e => e.outerHTML.slice(0, 90))""")                   # a long word runs into the column beside it
-            self.assertEqual(spills, [], route)
 
     def test_things_to_tap_are_big_enough(self):
         page = self.open()

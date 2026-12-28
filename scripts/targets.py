@@ -10,7 +10,8 @@ profile.json (anything missing falls back to a stated default):
   "sessions": [{"type": "resistance_vigorous", "minutes": 75, "per_week": 6, "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]}],
   "training_days": 6,                      (distinct days with any training, 0–7; or give "days" per session)
   "goal": "cut"|"maintain"|"recomp"|"lean_gain"|"gain", "rate_pct_bw_per_week": 0.5,
-  "sport_focus": "strength"|"hypertrophy"|"endurance"|"team"|"mixed",
+  "sport_focus": "strength"|"hypertrophy"|"endurance"|"team"|"mixed"|"general",
+                                           (default hypertrophy; general = no sport to fuel: everyday health and weight)
   "diet": "omnivore"|"pescatarian"|"vegetarian"|"vegan",
   "protein_g_per_kg": null, "fat_pct": null,
   "sweat_l_per_session": 1.0, "sweat_sodium_mg_per_l": 1000,
@@ -31,6 +32,13 @@ MET = {  # Compendium of Physical Activities (Ainsworth 2011 / Herrmann 2024), g
     "climbing": 7.5, "yoga": 2.5, "walking_brisk": 4.3, "hiking": 6.0,
 }
 BASE_PAL = {"desk": 1.25, "standing": 1.4, "manual": 1.6}  # incl. thermic effect of food, excl. extra steps/training
+CARB_GUIDE = {"strength": (4, 7), "hypertrophy": (4, 7), "team": (5, 8), "endurance": (6, 10), "mixed": (4, 7),
+              "general": None}                               # g/kg on training days; no sport, no guideline
+# Protein ranges per kg body weight come from mostly lean people, and body fat raises the need very little. So with a
+# body-fat estimate the target never exceeds the top of its range expressed per kg fat-free mass: 3.1 in a cut (Helms
+# 2014, stated per kg FFM), 2.6 otherwise (2.2 g/kg at about 15 % body fat), 2.0 for the general profile (1.6 g/kg at
+# about 20 %). Lean athletes stay below these limits.
+PROTEIN_MAX_PER_KG_FFM = {"cut": 3.1, "other": 2.6, "general": 2.0}
 
 # Reference values (floor): DGE/ÖGE reference values for nutrient intake, adults 25–<51 years, not pregnant or
 # breastfeeding. Each entry: male, female, UL, note, type, year of derivation ("Stand Ableitung") and source page.
@@ -205,7 +213,11 @@ def compute(p):
     p = dict(p)
     p.setdefault("sex", "male"); p.setdefault("occupation", "desk"); p.setdefault("steps_per_day", 7000)
     p.setdefault("sessions", []); p.setdefault("goal", "maintain"); p.setdefault("diet", "omnivore")
-    p.setdefault("sport_focus", "hypertrophy")
+    focus_given = bool(p.get("sport_focus"))
+    p["sport_focus"] = focus = p.get("sport_focus") or "hypertrophy"
+    if focus not in CARB_GUIDE:
+        raise ValueError(f"sport_focus must be one of {', '.join(CARB_GUIDE)}")
+    general = focus == "general"
     w = p["weight_kg"]
     b = bmr(p)
     base = b["used"] * BASE_PAL.get(p["occupation"], 1.25)
@@ -222,6 +234,9 @@ def compute(p):
     notes = []
     if day_basis.startswith("assumed"):
         notes.append(day_basis)
+    if not focus_given and not p["sessions"]:
+        notes.append('no training sessions and no sport_focus given: these are targets for a lifter. Add the sessions, or set '
+                     'sport_focus "general" for someone who does not train')
     train_extra = sess_week / n_train if n_train else 0   # average exercise on a training day
     tdee_rest = base + steps
     tdee_train = tdee_rest + train_extra
@@ -241,25 +256,43 @@ def compute(p):
     kcal_rest = round((tdee_rest + adj) / 50) * 50
 
     plant = {"vegan": 1.10, "vegetarian": 1.05}.get(p["diet"], 1.0)
+    ffm, bmi = b.get("ffm_kg"), w / (p["height_cm"] / 100) ** 2
     if p.get("protein_g_per_kg"):
-        pkg = p["protein_g_per_kg"]
-    elif goal == "cut":
-        pkg = 2.4
-    elif p["sport_focus"] in ("strength", "hypertrophy"):
-        pkg = 2.0
+        grams = p["protein_g_per_kg"] * w
     else:
-        pkg = 1.7
-    protein = round(pkg * w * plant / 5) * 5
-    fat_pct = p.get("fat_pct") or 0.25
-    fat = round(max(fat_pct * (kcal_train + kcal_rest) / 2 / 9, 0.8 * w))
-    carb_guide = {"strength": (4, 7), "hypertrophy": (4, 7), "team": (5, 8), "endurance": (6, 10), "mixed": (4, 7)}[p["sport_focus"]]
+        if general:
+            pkg = 1.2 if goal == "maintain" else 1.6        # 1.2–1.6 g/kg for weight management (Leidy 2015)
+        elif goal == "cut":
+            pkg = 2.4
+        elif focus in ("strength", "hypertrophy"):
+            pkg = 2.0
+        else:
+            pkg = 1.7
+        grams = pkg * w
+        if ffm:
+            top = PROTEIN_MAX_PER_KG_FFM["general" if general else "cut" if goal == "cut" else "other"]
+            if grams > top * ffm:
+                grams = top * ffm
+                notes.append(f"protein is set from lean mass ({top:g} g per kg fat-free mass) instead of {pkg:g} g/kg body "
+                             "weight, because body fat hardly raises the need")
+        elif bmi >= 30:
+            if general:
+                grams = pkg * 30 * (p["height_cm"] / 100) ** 2
+            notes.append(f"BMI {bmi:.0f} without a body-fat estimate: " +
+                         ("protein counts body weight up to BMI 30 only" if general else f"protein at {pkg:g} g/kg may be more than needed") +
+                         " — ask for a body-fat estimate (a rough one is enough) to set protein from lean mass")
+    protein = round(grams * plant / 5) * 5
+    fat_pct = p.get("fat_pct") or (0.30 if general else 0.25)
+    fat_min = 0 if general else 0.8 * w                      # the per-kg floor is for athletes; it overshoots at high body fat
+    fat = round(max(fat_pct * (kcal_train + kcal_rest) / 2 / 9, fat_min))
+    carb_guide = CARB_GUIDE[focus]
     carb_t = round((kcal_train - protein * 4 - fat * 9) / 4)
-    if carb_t / w < carb_guide[0] and not p.get("fat_pct"):
+    if carb_guide and carb_t / w < carb_guide[0] and not p.get("fat_pct"):
         # make room for carbs: drop fat toward 20 % of energy / 0.8 g/kg before anything else
         fat = round(max(0.20 * (kcal_train + kcal_rest) / 2 / 9, 0.8 * w))
         carb_t = round((kcal_train - protein * 4 - fat * 9) / 4)
         notes.append("fat lowered toward 20 % of energy to make room for carbohydrate")
-    if carb_t / w < carb_guide[0]:
+    if carb_guide and carb_t / w < carb_guide[0]:
         notes.append(f"training-day carbs {carb_t / w:.1f} g/kg are below the {carb_guide[0]}–{carb_guide[1]} g/kg guideline: "
                      "energy may be underestimated (check session intensity/METs) or protein is set high — discuss")
     carb_r = round((kcal_rest - protein * 4 - fat * 9) / 4)
@@ -289,20 +322,22 @@ def compute(p):
     micros = {}
     avg_kcal = (kcal_train * n_train + kcal_rest * (7 - n_train)) / 7
     for k, (m, f, ul, note) in REF.items():
+        if k == "nitrate_mg" and general:
+            continue                                         # not a nutrient need: a dose before training
         floor = m if sex == "male" else f
         aim = floor
         why = note
         if k in ("thiamin_mg", "riboflavin_mg", "niacin_mg", "b6_mg") and floor:
             aim = round(floor * max(1.0, avg_kcal / REF_KCAL[sex]), 2)
             why = f"scaled to {avg_kcal:.0f} kcal/day"
-        if k == "magnesium_mg":
+        if k == "magnesium_mg" and not general:
             aim = round(floor * 1.2)
             why = "+20 % for sweat losses and training load"
         if k == "zinc_mg":
             tier = {"vegan": 1, "vegetarian": 1}.get(p["diet"], 0)
             floor = (16 if tier else 14) if sex == "male" else (10 if tier else 8)
-            aim = round(floor * 1.1, 1)
-            why = ("high-phytate (plant-based) tier" if tier else "medium-phytate tier") + ", +10 % for sweat"
+            aim = floor if general else round(floor * 1.1, 1)
+            why = ("high-phytate (plant-based) tier" if tier else "medium-phytate tier") + ("" if general else ", +10 % for sweat")
         if k == "iron_mg":
             # DGE 2023: 16 mg menstruating · 11 mg premenopausal without menstruation · 14 mg postmenopausal
             if sex == "female" and p.get("postmenopausal"):
@@ -332,7 +367,7 @@ def compute(p):
         if k == "nitrate_mg":
             floor, aim = 0, 400
             why = "training days only; EFSA ADI 3.7 mg/kg is set for additives — vegetable intake above it is normal"
-        if k == "vitC_mg":
+        if k == "vitC_mg" and not general:
             aim = max(floor, 150)
             why = "150 mg covers heavy training; no benefit shown for megadoses"
         if isinstance(ul, list):
@@ -341,17 +376,18 @@ def compute(p):
         else:
             micros[k] = {"floor": floor, "aim": aim, "ul": ul, "note": why, "source": ref_source(k)}
 
-    # energy availability: intake minus planned exercise, per kg fat-free mass
-    ffm = b.get("ffm_kg")
-    ea = {"training": energy.assess(kcal_train, train_extra if n_train else 0, ffm),
-          "rest": energy.assess(kcal_rest, 0, ffm),
-          "week_avg": energy.assess((kcal_train * n_train + kcal_rest * (7 - n_train)) / 7, sess_week / 7, ffm),
-          "method": "EA = (intake − planned exercise above resting) / FFM; steps and job activity not subtracted"}
-    if ffm is None:
+    # energy availability: intake minus planned exercise, per kg fat-free mass. It screens people who train; without sport the
+    # comparison with the BMR above is the lower bound, and a normal deficit at high body fat would raise a false alarm here.
+    ea = {} if general else {
+        "training": energy.assess(kcal_train, train_extra if n_train else 0, ffm),
+        "rest": energy.assess(kcal_rest, 0, ffm),
+        "week_avg": energy.assess((kcal_train * n_train + kcal_rest * (7 - n_train)) / 7, sess_week / 7, ffm),
+        "method": "EA = (intake − planned exercise above resting) / FFM; steps and job activity not subtracted"}
+    if ffm is None and not general:
         if goal == "cut" or sess_week / 7 > 300:
             notes.append("energy availability not computed: no body-fat estimate, so fat-free mass is unknown — "
                          "ask for one (even a rough range) before setting a deficit for a heavily training athlete")
-    else:
+    elif ea:
         for k in ("training", "week_avg"):
             if ea[k]["band"] == "low":
                 notes.append(f"energy availability {k.replace('_', ' ')}: {energy.describe(ea[k])}")
@@ -366,11 +402,13 @@ def compute(p):
         "bmr": b, "base_pal": BASE_PAL.get(p["occupation"]), "steps_kcal": round(steps),
         "session_kcal": [round(x) for x in sess_day], "tdee": {"training": round(tdee_train), "rest": round(tdee_rest), "avg": round(tdee_avg)},
         "goal_adjust_kcal": round(adj), "notes": notes, "protein_g_per_kg": round(protein / w, 2),
-        "carb_guide_g_per_kg": carb_guide, "water_l": round(0.035 * w + p.get("sweat_l_per_session", 1.0) * sum(s["per_week"] for s in p["sessions"]) / 7, 1),
+        # DGE: about 1.5 L of drinks for adults; 35 ml per kg is for athletes and overshoots at high body fat
+        "carb_guide_g_per_kg": carb_guide,
+        "water_l": 1.5 if general else round(0.035 * w + p.get("sweat_l_per_session", 1.0) * sum(s["per_week"] for s in p["sessions"]) / 7, 1),
         "targets": {
             "training": {"kcal": kcal_train, "protein_g": protein, "carb_g": carb_t, "fat_g": fat},
             "rest": {"kcal": kcal_rest, "protein_g": protein, "carb_g": carb_r, "fat_g": fat},
-            "fiber_min": 30, "salt_max": 6, "micros": micros,
+            "fiber_min": 30, "salt_max": 6, **({"sport_focus": "general"} if general else {}), "micros": micros,
             "reference": dict(REFERENCE),
         },
     }
@@ -392,7 +430,6 @@ def summary(p, r):
     for d in ("training", "rest"):
         x = t[d]
         L.append(f"| {d} | {x['kcal']} | {x['protein_g']} ({x['protein_g'] / w:.1f}/kg) | {x['carb_g']} | {x['fat_g']} | {x['carb_g'] / w:.1f} |")
-    lo, hi = r["carb_guide_g_per_kg"]
     ea = r.get("energy_availability", {})
     if ea:
         L.append("\nEnergy availability (intake − planned exercise, per kg fat-free mass):")
@@ -400,7 +437,9 @@ def summary(p, r):
             L.append(f"- {lab}: {energy.describe(ea[k])}")
     for n in r.get("notes", []):
         L.append(f"\nNote: {n}")
-    L.append(f"\nSport guideline for carbs: {lo}–{hi} g/kg on training days. Water ≈ {r['water_l']} L/day plus drinks around sessions.")
+    guide = r["carb_guide_g_per_kg"]
+    L.append("\n" + (f"Sport guideline for carbs: {guide[0]}–{guide[1]} g/kg on training days. " if guide else "") +
+             f"Water ≈ {r['water_l']} L/day" + (" plus drinks around sessions." if r["session_kcal"] else "."))
     ref = t["reference"]
     L += ["", "## Micronutrients (per day)",
           f"Floor = {ref['name']}, {ref['population']} (checked {ref['checked']}). Aim = athlete adjustment. UL = EFSA.",

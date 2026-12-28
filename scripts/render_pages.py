@@ -80,7 +80,7 @@ def recipe_data(plan, comp, rk):
             continue
         ing = plan["ingredients"][k]
         items.append(_compact({"k": k, "n": ing["name"], "a": amt, "u": ing.get("unit", "g"), "t": disp, "d": note,
-                               "c": ing.get("category") or L["other"], "w": M._buy(ing) == "none"}))
+                               "c": ing.get("category") or L["other"], "w": k == "water"}))
     kind = r.get("label") or (L["batch_recipe"] + (f" · {r['tag']}" if r.get("tag") else "") if batch else L["recipe"])
     accent = r.get("accent") or ACCENTS[list(plan["recipes"]).index(rk) % len(ACCENTS)]
     return _compact({

@@ -129,7 +129,8 @@ no `allergens` key is "not checked", which the check reports when the athlete ha
 - `fresh` — bought on the fresh run that covers the day it is eaten (leaves, fruit, drinks)
 - `batch` — bought on the cook day for the batch session (onions, peppers, roots); day use of a
   batch-class item goes on the fresh run
-- omit `shop` for things never bought (tap water)
+- omit `shop` for things never bought (tap water, herbs from the garden). Tap water has the key `water`:
+  the list of things to get out on a cook day leaves it out
 
 `pack_unit: "pc"` + `piece_g` for items sold per piece (kiwi 75 g, avocado ~150 g flesh, lemon
 juice per lemon). `pack_label` is read after a count ("2 ×"), so write "tin 400 g" or "piece", not "1 piece".

@@ -598,6 +598,12 @@ class Shop(PageCase):
 
 
 class Cooking(PageCase):
+    @classmethod
+    def plan(cls):
+        p = example()
+        del p["ingredients"]["onion"]["shop"]                               # from the garden: never bought, but needed to cook
+        return p
+
     def test_a_page_left_open_moves_on(self):
         """A tablet in the kitchen: next meal, expired ticks and expired size without a reload."""
         page = self.open(at="2026-11-04T08:00", running=True)
@@ -690,7 +696,7 @@ class Cooking(PageCase):
                 want[key] = want.get(key, 0) + amount * batches
         page.locator("#everything > summary").click()
         rows = dict(zip(page.locator("#everything .txt > span:first-child").all_inner_texts(), page.locator("#everything .amt").all_inner_texts()))
-        want = {EXAMPLE["ingredients"][k]["name"]: v for k, v in want.items() if EXAMPLE["ingredients"][k].get("shop")}
+        want = {EXAMPLE["ingredients"][k]["name"]: v for k, v in want.items() if k != "water"}
         self.assertEqual(sorted(rows), sorted(want))
         for name, amount in want.items():
             value, unit = rows[name].replace(",", "").split(" ")

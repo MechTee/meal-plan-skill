@@ -166,9 +166,10 @@ research.
 ## Release packaging
 
 The **Package skill** GitHub Actions workflow builds the ZIP and runs the regression tests from
-the extracted package on pull requests, pushes to `main`, manual workflow runs and published
-releases. Each successful run keeps the tested ZIP in its **skill-package** workflow artifact;
-extract that artifact download once to get the installable `athlete-meal-plan.zip` inside.
+the extracted package, with the page tests in Chromium, on pull requests, pushes to `main`, manual
+workflow runs and published releases. Each successful run keeps the tested ZIP in its
+**skill-package** workflow artifact; extract that artifact download once to get the installable
+`athlete-meal-plan.zip` inside.
 
 To publish a downloadable version, create and publish a GitHub release with a tag that includes
 this workflow (after it has been merged). Stable releases and prereleases both trigger packaging

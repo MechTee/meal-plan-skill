@@ -107,9 +107,9 @@ Deep
 - Waist, recent DEXA or InBody numbers (FFM is better than any equation)
 - Recent blood tests (ferritin, vitamin D, B12, haemoglobin, lipids) — values become the targets'
   context; plan re-tests rather than treating them
-- Menstrual cycle regular? (energy availability screen, iron)
+- Menstrual cycle regular, or after menopause? (energy availability screen, iron 16 or 14 mg)
 
-Defaults: no body fat → Mifflin-St Jeor only.
+Defaults: no body fat → Mifflin-St Jeor only. Women of 51–64 who were not asked → iron as with periods (16 mg).
 
 ## 3 · Training and lifestyle  → sessions[], steps_per_day, occupation, sweat
 

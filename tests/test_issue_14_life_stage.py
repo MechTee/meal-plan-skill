@@ -26,11 +26,12 @@ class Routing(unittest.TestCase):
         self.assertFalse(r["supported"])
         self.assertIn("450", r["reason"])
 
-    def test_older_adult_is_marked_approximate(self):
+    def test_older_adult_gets_the_values_for_their_age(self):
+        """Was "approximate" while the calculator only had the 25–<51 values (values: tests/test_age_bands.py)."""
         r = targets.compute(dict(ADULT, age=70))
         self.assertTrue(r["supported"])
-        self.assertEqual(r["population"], "approximate")
-        self.assertTrue(any("65+" in n for n in r["notes"]))
+        self.assertEqual(r["population"], "exact")
+        self.assertIn("65+", r["reference_population"])
 
     def test_eighteen_year_old_is_in_the_adolescent_band(self):
         """Review on PR #37: age 18 belongs to D-A-CH 15–<19, not 19–<25, and calcium is 1,200 mg there."""
@@ -43,7 +44,8 @@ class Routing(unittest.TestCase):
         ca = r["targets"]["micros"]["calcium_mg"]
         self.assertEqual((ca["floor"], ca["aim"]), (1200, 1200))
         r = targets.compute(dict(ADULT, age=19))
-        self.assertIn("19–<25", " ".join(r["notes"]))
+        self.assertEqual(r["population"], "exact")
+        self.assertIn("19–<25", r["reference_population"])
         self.assertEqual(r["targets"]["micros"]["calcium_mg"]["floor"], 1000)
 
     def test_core_adult_is_exact(self):

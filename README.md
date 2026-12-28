@@ -36,7 +36,7 @@ spreadsheet, shopping list and recipes never drift apart.
 |---|---|
 | 1 · Gather | Reads what is already known (memory, project docs, earlier artifacts, an existing workbook) and turns it into defaults to confirm. |
 | 2 · Interview | One opening question: quick start, standard, or choose per topic. The last one sets the depth (skip, quick, standard, deep dive) of seven topics: goal, body composition, training and lifestyle, preferences and restrictions, cooking, the pre-workout process, sourcing and shopping. A short safety screen always runs. |
-| 3 · Targets | `targets.py` computes BMR, maintenance for training and rest days, goal adjustment, protein/carbs/fat per day type, and three levels per micronutrient: floor (D-A-CH reference), athlete aim, and EFSA upper limit. |
+| 3 · Targets | `targets.py` computes BMR, maintenance for training and rest days, goal adjustment, protein/carbs/fat per day type, and three levels per micronutrient: floor (D-A-CH reference for sex and age), athlete aim, and EFSA upper limit. |
 | 4 · Scratchpad | A draft plan is checked by `mealplan.py` (targets, micros, batch inventory, cost) and shown in the chat for approval. Changes are simulated and shown as before → after. |
 | 5 · Harden | Generic values are replaced with label values, pack sizes and prices for the products the athlete actually buys. |
 | 6 · Build | The workbook and HTML pages are generated from `plan.json`. |

@@ -322,10 +322,13 @@ numbers by hand in one output — the outputs would drift apart.
   (regular meals, protein at each, carbs around training, no stimulant pre-workouts for minors, no
   weight-class cutting), and recommend a sports dietitian and their doctor. If you build pages for
   such a plan, set `meta.show_numbers: false` (no calories, macros or nutrition panels anywhere on
-  the pages) and don't deliver the workbook. Adults outside 25–<51
-  get `population: "approximate"` with a note naming their D-A-CH age band — carry that note into
-  the scratchpad and check the age-dependent values. Ask age as a band in the safety screen, then the
-  exact age.
+  the pages) and don't deliver the workbook. From 19 up, the reference values are those of the D-A-CH age
+  band (19–<25, 25–<51, 51–<65, 65+). At 18 the result says `population: "approximate"` with a note: carry
+  it into the scratchpad and check the age-dependent values. Ask age as a band in the safety screen, then
+  the exact age.
+- **Weight loss from 65:** below a BMI of 30 advise against it, because it costs muscle and strength, and
+  offer a stable weight with enough protein and strength training. From BMI 30 only for a health reason,
+  slowly, with exercise and after talking to their doctor. `targets.py` adds this as a note.
 - **Signs of disordered eating** (fear of foods, compensatory exercise, rapid loss, a stated
   history): stop giving calorie numbers, targets or deficit plans; offer structure without numbers
   (pages only with `meta.show_numbers: false`, no workbook) and point to professional support.

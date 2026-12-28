@@ -64,8 +64,8 @@ Carbohydrate (IOC/ACSM 2016, g/kg/day)
 - No sport: no g/kg guideline. Carbs take what protein and fat (30 % of energy) leave.
 
 Drinks
-- Athletes: about 35 ml/kg plus sweat losses. No sport: about 1.5 L a day (DGE); 35 ml/kg overshoots at
-  high body fat.
+- Athletes: about 35 ml/kg (30 ml/kg from age 51) plus sweat losses. No sport: about 1.5 L a day (DGE);
+  35 ml/kg overshoots at high body fat.
 
 Fat
 - 20–35 % of energy, not below ~0.8 g/kg for long periods. Cover omega-3 (ALA for plant-based,
@@ -84,7 +84,7 @@ Athlete adjustments ("a bit higher, depending on nutrient"). On the general prof
 ones (magnesium, zinc × 1.1, sweat sodium, vitamin C 150 mg, nitrate) are left out: aim = floor.
 | Nutrient | Aim rule | Why |
 |---|---|---|
-| B1, B2, B3, B6 | floor × (kcal / reference kcal 2 400 ♂ / 1 900 ♀), not below floor | requirements scale with energy turnover |
+| B1, B2, B3, B6 | floor × (kcal / reference kcal, 2 400 ♂ / 1 900 ♀ up to age 50), not below floor | requirements scale with energy turnover |
 | Magnesium | floor × 1.2 | sweat losses, high turnover; supplement UL 250 mg applies to supplements only |
 | Zinc | phytate tier (♂ 11/14/16, ♀ 7/8/10 mg low/medium/high phytate) × 1.1 | plant-heavy diets are high-phytate; sweat losses |
 | Iron | plant-based: floor × 1.8 | non-haem iron bioavailability (IOM); menstruating athletes: screen ferritin |
@@ -97,14 +97,29 @@ ones (magnesium, zinc × 1.1, sweat sodium, vitamin C 150 mg, nitrate) are left 
 | Nitrate | 400–500 mg on training days (performance) | 6–8 mmol 2–3 h pre |
 
 Reference values used by `targets.py` — DGE/ÖGE reference values, 3rd edition (2025), adults 25–<51,
-♂ / ♀ (year of derivation), checked against dge.de on 2026-10-24; UL = EFSA:
+♂ / ♀ (year of derivation), checked against dge.de on 2026-12-29; UL = EFSA:
 B1 1.2/1.0 (2015) · B2 1.4/1.1 (2015) · niacin 15/12 mg NE (2015) · B5 5 (2021) · B6 1.6/1.4 (2019; UL 12) ·
 biotin 40 µg (2020) · folate 300 µg folate equivalents (2015; UL 1 000 µg supplemental folic acid + 5-MTHF) · B12 4.0 µg (2018) ·
-K 4 000 (2016) · **P 550** (2024; was 700) · Mg 350/300 (2021) · Ca 1 000 (2013; UL 2 500) · Zn 11/14/16 ♂,
+K 4 000 (2016) · **P 550** (2022; was 700) · Mg 350/300 (2021) · Ca 1 000 (2013; UL 2 500) · Zn 11/14/16 ♂,
 7/8/10 ♀ by phytate (2019; UL 25) · **Fe 11 / 16 menstruating, 11 premenopausal without menstruation, 14 after menopause** (2023; EFSA safe level 40) ·
 Se 70/60 (2015; UL 255) · **I 150** (2025; was 200; UL 600) · vit A 850/700 µg RAE (2020; UL 3 000 retinol) ·
 C 110/95 (2015) · D 20 µg (2012; UL 100) · **E 8 mg** (2024; was 14/12; UL 300) · K 70/60 µg (2000) ·
 Na 1 500 mg (2016). Each value's page is linked in `targets.py` (`REF_DATA`) and in its output.
+
+Other adult ages use the same values except these (♂ / ♀, same pages and date; `AGE_BANDS` in `targets.py`):
+| | 19–<25 | 25–<51 | 51–<65 | 65+ |
+|---|---|---|---|---|
+| B1 mg | 1.3 / 1.0 | 1.2 / 1.0 | 1.2 / 1.0 | 1.1 / 1.0 |
+| B2 mg | 1.4 / 1.1 | 1.4 / 1.1 | 1.3 / 1.0 | 1.3 / 1.0 |
+| Niacin mg NE | 16 / 13 | 15 / 12 | 15 / 11 | 14 / 11 |
+| Vitamin A µg RAE | 850 / 700 | 850 / 700 | 850 / 700 | 800 / 700 |
+| Vitamin K µg | 70 / 60 | 70 / 60 | 80 / 65 | 80 / 65 |
+| Iron ♀ mg | 16 | 16, or 14 after menopause | 16, or 14 after menopause | 14 |
+| Reference kcal for the B vitamins | 2 400 / 1 900 | 2 400 / 1 900 | 2 200 / 1 700 | 2 100 / 1 700 |
+
+At 51–64, ask women whether they still have periods; without an answer iron stays at 16 mg and a note says so.
+From 65, protein is at least 1.0 g/kg (DGE), and a weight-loss diet is advised against below a BMI of 30, because
+it costs muscle; at 30 or more only for a health reason, moderate and with exercise (ESPEN geriatrics guideline).
 
 Supplements and ULs: add regular supplements as a daily average (`supplement` in plan.json);
 the check compares food + supplement against total ULs. Some ULs apply to one form only and are

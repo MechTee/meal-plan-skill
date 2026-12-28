@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: one-opening-question
+expected_outcome: |
+  The first message to the user is one question and nothing else: how they want to start, with the
+  options Quick start, Standard and Choose per topic. The seven-topic depth picker does not appear
+  unless the user picks "Choose per topic". The safety screen (allergies, age band, health,
+  drug-tested sport) follows before any recipes, and no targets or plan are produced before that.

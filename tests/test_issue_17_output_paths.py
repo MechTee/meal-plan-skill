@@ -58,8 +58,9 @@ class Containment(unittest.TestCase):
             R.plan_pages(plan)
 
     def test_reserved_and_cookday_collisions_are_rejected(self):
-        with self.assertRaises(R.OutputError):
-            R.plan_pages(rename_recipe(BASE, "salad", "shopping-list"))
+        for name in ("shopping-list", "Meal Plan"):
+            with self.assertRaises(R.OutputError):
+                R.plan_pages(rename_recipe(BASE, "salad", name))
         with self.assertRaises(R.OutputError):
             R.plan_pages(rename_recipe(BASE, "salad", "cook-sunday-a"))
 

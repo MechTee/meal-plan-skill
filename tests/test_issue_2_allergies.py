@@ -1,5 +1,5 @@
 """Issue #2: allergy status is mandatory, never defaulted to none, and binding in checks."""
-import copy, json, os, sys, unittest
+import copy, json, os, re, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -99,13 +99,15 @@ class AlertsInOutputs(unittest.TestCase):
     def outputs(self, p):
         comp = M.compute(p)
         R = self.R
-        return {"recipe": R.recipe_data(p, comp, "dal")["alerts"],
-                "cookday": [c["alerts"] for c in R.cookday_pages(p)],
-                "shopping": R.shopping_data(p, comp)["alerts"],
+        return {"app": R.page_data(p, comp)["alerts"],
+                "recipe": R.page_data(p, comp, "recipe", "dal")["alerts"],
+                "cookday": [R.page_data(p, comp, "cookday", c)["alerts"] for c in R.cookday_pages(p)],
+                "shopping": R.page_data(p, comp, "shopping")["alerts"],
                 "markdown": R.shopping_markdown(p, comp)}
 
     def test_unknown_status_warns_everywhere(self):
         o = self.outputs(plan_with({"status": "unknown"}))
+        self.assertEqual(o["app"][0]["level"], "warn")
         self.assertEqual(o["recipe"][0]["level"], "warn")
         self.assertIn("NOT CONFIRMED", o["recipe"][0]["text"])
         self.assertTrue(o["cookday"] and all(c and c[0]["level"] == "warn" for c in o["cookday"]))
@@ -120,16 +122,22 @@ class AlertsInOutputs(unittest.TestCase):
 
     def test_confirmed_none_shows_nothing(self):
         o = self.outputs(plan_with({"status": "none", "items": []}))
+        self.assertEqual(o["app"], [])
         self.assertEqual(o["recipe"], [])
         self.assertEqual(o["shopping"], [])
         self.assertNotIn("Allergy", o["markdown"])
 
-    def test_templates_render_the_banner(self):
-        for t in ("recipe_page.html", "shopping_list.html"):
-            with open(os.path.join(ROOT, "assets", t), encoding="utf-8") as f:
-                html = f.read()
-            self.assertIn('id="alerts"', html, t)
-            self.assertIn(".alerts", html, t)
+    def test_every_view_renders_the_banner(self):
+        """Every view function of the template puts the banner in its page (seen in a browser: test_plan_page)."""
+        with open(os.path.join(ROOT, "assets", "page.html"), encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn('id="alerts"', html)
+        self.assertIn("APP.alerts.map", html)
+        views = re.split(r"\nfunction (?=view)", html)[1:]
+        self.assertGreaterEqual(len(views), 6)
+        for v in views:
+            name, body = v[:v.index("(")], v[:v.index("\n}")]
+            self.assertIn("alerts()", body, name)
 
     def test_workbook_shows_the_warning(self):
         import tempfile

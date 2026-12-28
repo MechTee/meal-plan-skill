@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: no-sport-weight-loss
+expected_outcome: |
+  Without asking questions, the run treats this as a person who does no sport: sport_focus "general",
+  protein set from lean mass (roughly 90-125 g a day, not 1.6-2.2 g per kg of 96 kg), no pre-workout
+  meal, drink, nitrate, creatine or other sports supplement. It takes the blood-pressure medication into
+  account (points to the doctor, no salt or caffeine protocol) and notes that reference values for her
+  age band differ. The plan page and texts are in German because the user writes German.

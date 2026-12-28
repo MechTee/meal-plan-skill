@@ -1,15 +1,27 @@
 # Interview question bank
 
-How to use: after the depth picker, go topic by topic. For each topic ask the **Quick** questions
-at Quick depth, Quick + **Standard** at Standard, all three tiers at Deep dive. **Skip** = use what
-memory/project already says, else the listed default, and say which defaults you took.
+Order: opening question → safety screen → the path the athlete chose. For each topic ask the
+**Quick** questions at Quick depth, Quick + **Standard** at Standard, all three tiers at Deep dive.
+**Skip** = use what memory/project already says, else the listed default, and say which defaults you
+took. Someone who does not train skips topic 6 and the session questions of topic 3.
 
 Ask with `AskUserQuestion` when the host has it (≤ 4 questions per call, 2–4 options each; the
 athlete can always type "Other"). Without it, write the same questions as short numbered lists in a
 normal message. Put a known answer first as "(current)". Turn free numbers (weight, height) into a short
-plain-text question in your message instead of forcing options.
+plain-text question in your message instead of forcing options. Translate every question into the
+athlete's language and drop the jargon: "How many boxes fit in your freezer?", not "freezer capacity".
 
-## Depth picker (two calls)
+## Opening question (one call, on its own)
+
+```json
+{"questions":[
+ {"question":"How do you want to start?","header":"Start","multiSelect":false,
+  "options":[{"label":"Quick start (recommended)","description":"About a dozen short questions. I fill in the rest and show you what I assumed."},
+             {"label":"Standard","description":"The usual questions on every topic"},
+             {"label":"Choose per topic","description":"You decide how deep we go on each of seven topics"}]}]}
+```
+
+## Depth picker (two calls, only after "Choose per topic")
 
 Call 1 — header chips "Goal", "Body", "Training", "Diet". Call 2 — "Cooking", "Pre-workout",
 "Shopping". Each question: "How deep should we go on <topic>?" with options:
@@ -39,11 +51,32 @@ is otherwise built from defaults:
 - Do you compete in a drug-tested sport? yes / no
 - Ask about eating-disorder history only if something in the conversation hints at it, and gently.
 
+## Quick start (two rounds after the safety screen)
+
+Round 1 — you. Text: "Height, weight, exact age, and male or female (for the formulas)? A body-fat
+guess helps if you have one." Options:
+- What do you want? lose fat / keep my weight / build muscle slowly / gain size and strength
+- Do you train? no / lifting / endurance or team sport / a mix — and how many days a week
+- When do you usually train? morning / midday / evening / it varies (skip without training)
+- What do you eat? everything / pescatarian / vegetarian / vegan
+
+Round 2 — your kitchen and your shop. Options:
+- How do you like to cook? one big cook day a week / a bit of both / fresh every day
+- How many meal boxes fit in your freezer? none / about 10 / about 20 / more
+- Before training: just a normal meal / a drink or shake too / nothing (skip without training)
+- Budget: tight / moderate / not a concern
+
+Text with round 2: "Which country, and which supermarket? Anything you won't eat?"
+
+Everything else takes the defaults of the topics below. List them with the draft plan, in one line
+each, so a wrong guess is easy to spot.
+
 ## 1 · Goal  → profile.goal, rate_pct_bw_per_week, sport_focus
 
 Quick
 - Main goal: lose fat / maintain / slow lean gain / gain size-strength / performance for an event
-- Sport focus: strength · hypertrophy · endurance · team/intermittent · mixed
+- Sport focus: strength · hypertrophy · endurance · team/intermittent · mixed · none, everyday health
+  (→ `general`)
 
 Standard
 - Pace: gentle / moderate / fast (cut: 0.5 / 0.75 / 1.0 % body weight per week; lean gain:
@@ -57,7 +90,8 @@ Deep
 - Previous diets: what worked, what broke (hunger, social life, cost)
 - Diet breaks / refeeds wanted? Flexible weekend?
 
-Defaults: maintain, hypertrophy.
+Defaults: maintain; hypertrophy with training. Without training set `general` yourself, `targets.py` never
+assumes it.
 
 ## 2 · Current body composition  → sex, age, height_cm, weight_kg, bodyfat_pct
 
@@ -65,7 +99,8 @@ Quick
 - Height, weight (text), sex for the equations
 
 Standard
-- Body-fat estimate and how measured (DEXA / BIA scale / calipers / mirror guess)
+- Body-fat estimate and how measured (DEXA / BIA scale / calipers / mirror guess). Ask for at least a
+  guess when BMI is 30 or more: protein is then set from lean mass instead of body weight
 - Weight trend last 4 weeks: stable / up / down
 
 Deep
@@ -97,7 +132,7 @@ Deep
 - Commute and where meals are eaten (office fridge, microwave, gym bag)
 - Travel days per month (then: a travel variant of the day)
 
-Defaults: 4 × 60 min resistance, evening, 7 000 steps, desk job, normal sweat.
+Defaults: 4 × 60 min resistance, evening, 7 000 steps, desk job, normal sweat. No training: no sessions.
 
 ## 4 · Preferences and restrictions  → diet, ingredient choices, recipes
 
@@ -119,7 +154,8 @@ Deep
 - Willing to eat the same breakfast daily? Same lunch rotation?
 - Supplements already taken (dose, frequency) — they count toward micro totals and ULs
 
-Defaults: omnivore, 5 feedings, shakes OK. Allergy status is never defaulted — it comes from the
+Defaults: omnivore, 5 feedings, shakes OK; on the general profile 3 meals and a snack, no shakes.
+Allergy status is never defaulted — it comes from the
 safety screen (`none`, the listed allergens, or `unknown`).
 
 ## 5 · Cooking  → recipe kinds, cycle.sessions, meta.freezer_portions
@@ -139,9 +175,9 @@ Deep
 - Variety tolerance: how many different mains per week (2 / 3–4 / 5+)
 - Leftover rules: max days in fridge they accept
 
-Defaults: batch mains weekly, 20 freezer portions, microwave available.
+Defaults: batch mains weekly on Sunday, 20 freezer portions, microwave available.
 
-## 6 · Pre-workout process  → recipes pump/pre-meal/intra/post, day meal timing
+## 6 · Pre-workout process (only with training)  → recipes pump/pre-meal/intra/post, day meal timing
 
 Quick
 - Pre-workout: a meal only / meal + drink or shake / a commercial pre-workout / nothing
@@ -181,4 +217,6 @@ Deep
 - Receipts or product photos available? (label values beat database values)
 
 Defaults: the country from memory; one stock-up per cycle, one fresh run per week on Saturday,
-batch shop on cook day.
+batch shop on cook day. Check opening days: with a Sunday cook day and shops closed on Sunday (Germany,
+Austria, Switzerland and others) set `shopping.batch_days_before: 1`, and mind public holidays around the
+start date.

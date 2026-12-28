@@ -171,7 +171,7 @@ class ExpiredShoppingList(unittest.TestCase):
             page = browser.new_page()
             page.clock.set_fixed_time(dt.datetime(2028, 3, 1, 12, tzinfo=dt.timezone.utc))
             page.goto("file://" + os.path.join(tmp, "shopping-list.html"))
-            cycle = page.evaluate("state.cycle")
+            cycle = page.evaluate("shopUi.cycle")
             text = page.inner_text("#runs")
             browser.close()
         self.assertIn("covers 13 cycles", text)

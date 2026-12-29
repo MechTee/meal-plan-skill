@@ -39,6 +39,19 @@ jobs:
           python -m zipfile -t "$RUNNER_TEMP/athlete-meal-plan.zip"
           python -m zipfile -e "$RUNNER_TEMP/athlete-meal-plan.zip" "$RUNNER_TEMP/skill-package"
 
+      # The page tests skip themselves without a browser, so make sure here that one starts.
+      - name: Install a browser for the page tests
+        run: |
+          python -m pip install playwright==1.66.1
+          python -m playwright install --with-deps --only-shell chromium
+          python - <<'EOF'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              print("Chromium", browser.version)
+              browser.close()
+          EOF
+
       - name: Install dependencies and test packaged skill
         working-directory: ${{ runner.temp }}/skill-package/athlete-meal-plan
         run: |

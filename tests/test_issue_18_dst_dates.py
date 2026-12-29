@@ -23,7 +23,7 @@ def shopping_page(tmp):
     sd = R.shopping_data(p, comp)
     path = os.path.join(tmp, "shopping-list.html")
     with open(path, "w", encoding="utf-8") as f:
-        f.write(R.fill("shopping_list.html", sd["title"], sd, R.ACCENTS[3]))
+        f.write(R.fill(R.page_data(p, comp, "shopping")))
     return path, sd
 
 
@@ -70,7 +70,7 @@ class CalendarDates(unittest.TestCase):
             path, _ = shopping_page(tmp)
             # cycle 2 starts Sunday 15 Nov. 00:30 local time in Berlin is still 14 Nov in UTC: must be cycle 2 locally
             clock = dt.datetime(2026, 11, 14, 23, 30, tzinfo=dt.timezone.utc)
-            got = self.run_in("Europe/Berlin", path, "[cycleOf(todayNum), state.cycle, document.querySelector('details.next .date').textContent]",
+            got = self.run_in("Europe/Berlin", path, "[cycleOf(todayNum), shopUi.cycle, document.querySelector('details.next .date').textContent]",
                               clock=clock)
             self.assertEqual(got[0], 2)
             self.assertEqual(got[1], 2)

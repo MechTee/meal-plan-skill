@@ -43,7 +43,7 @@ class OpenRunsAndFocus(unittest.TestCase):
         runs = page.locator("details.run")
         target = runs.nth(2)                                   # not the automatically opened next run
         self.assertNotIn("next", target.get_attribute("class"))
-        target.locator("summary").click()
+        target.locator("> summary").click()
         self.assertTrue(target.evaluate("d => d.open"))
         boxes = target.locator("input[type=checkbox]:not(:disabled)")
         first = boxes.nth(0)
@@ -59,7 +59,9 @@ class OpenRunsAndFocus(unittest.TestCase):
         self.assertTrue(target.evaluate("d => d.open"))
         self.assertEqual(target.locator(".prog").inner_text().split("/")[0], "2")
         # the manual open state survives a filter change and back
-        page.click("text=Stock-up")
+        page.click("text=All runs")
+        page.get_by_role("button", name="Stock-up", exact=True).click()
+        self.assertEqual(runs.count(), 1)
         page.click(f"text={view}")
         self.assertTrue(page.locator("details.run").nth(2).evaluate("d => d.open"))
 
@@ -74,7 +76,7 @@ class OpenRunsAndFocus(unittest.TestCase):
         run = page.locator("details.run").nth(0)
         box = run.locator("input[type=checkbox]:not(:disabled)").nth(0)
         box.check()
-        run.locator("[data-clear]").click()
+        run.locator("[data-act=unbuy]").click()
         self.assertFalse(box.is_checked())
         self.assertTrue(run.evaluate("d => d.open"))
         self.assertTrue(run.locator(".prog").inner_text().startswith("0/"))

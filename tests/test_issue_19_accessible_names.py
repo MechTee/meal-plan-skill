@@ -24,12 +24,15 @@ def checkbox_names(page):
 
 class Static(unittest.TestCase):
     def test_no_generic_override_labels(self):
-        for name in ("recipe_page.html", "shopping_list.html"):
-            with open(os.path.join(ROOT, "assets", name), encoding="utf-8") as f:
-                t = f.read()
-            self.assertNotIn('aria-label="Done"', t)
-            self.assertNotIn('aria-label="Got it"', t)
-            self.assertIn("aria-labelledby", t)
+        with open(os.path.join(ROOT, "assets", "page.html"), encoding="utf-8") as f:
+            t = f.read()
+        self.assertNotIn('aria-label="Done"', t)
+        self.assertNotIn('aria-label="Got it"', t)
+        # every checkbox in the template is named by visible text, or (the circle before a meal) by the meal
+        boxes = re.findall(r'type="checkbox".*?>', t, re.S)
+        self.assertEqual(len(boxes), 5)
+        for b in boxes:
+            self.assertRegex(b, r'aria-labelledby="|aria-label="\$\{t\("eaten", \{meal: m\.name\}\)\}"')
 
 
 @unittest.skipUnless(HAVE, "Playwright not installed")

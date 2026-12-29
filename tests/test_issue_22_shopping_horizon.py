@@ -67,21 +67,24 @@ class PageHorizon(unittest.TestCase):
             self.pw.stop()
 
     def qty(self, page, name):
+        page.click("text=All runs")
         page.click("text=Stock-up")
         return page.locator("label.row", has_text=name).first.locator(".qty").inner_text().split("\n")[0]
 
     def test_cycle_five_uses_its_own_quantities(self):
         # cycle 5 starts 4 × 28 days after the first run (31 Oct 2026) → 20 Feb 2027
         page = self.page_at(dt.datetime(2027, 2, 21, 12, tzinfo=dt.timezone.utc))
-        self.assertEqual(page.evaluate("state.cycle"), 5)
+        self.assertEqual(page.evaluate("shopUi.cycle"), 5)
         self.assertEqual(self.qty(page, "Oats, fine"), "5 ×")
         self.assertEqual(self.qty(page, "Creatine monohydrate"), "1 ×")     # cycle 4 would have said skip
 
     def test_beyond_the_horizon_shows_no_quantities(self):
         page = self.page_at(dt.datetime(2028, 3, 1, 12, tzinfo=dt.timezone.utc))
-        self.assertGreater(page.evaluate("state.cycle"), 13)
-        self.assertIn("covers 13 cycles", page.inner_text("#runs"))
-        self.assertEqual(page.locator("input[type=checkbox]").count(), 0)
+        self.assertGreater(page.evaluate("shopUi.cycle"), 13)
+        for view in ("Upcoming", "All runs"):
+            page.click(f"text={view}")
+            self.assertIn("covers 13 cycles", page.inner_text("#runs"), view)
+            self.assertEqual(page.locator("input[type=checkbox]").count(), 0, view)
         self.assertEqual(page.locator("#cycles button").count(), 13)
 
 

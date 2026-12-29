@@ -22,8 +22,8 @@ class SessionPages(unittest.TestCase):
         pages = R.cookday_pages(labelled("Sunday", "Sunday"))
         self.assertEqual(len(pages), 2)
         a, b = pages
-        self.assertIn("Red Lentil Dal", a["desc"])
-        self.assertNotIn("Red Lentil Dal", b["desc"])
+        self.assertIn("dal", [d["r"] for d in a["dishes"]])
+        self.assertNotIn("dal", [d["r"] for d in b["dishes"]])
         self.assertEqual((a["when"], b["when"]), ("Sun · weeks 1, 3", "Sun · weeks 2, 4"))
         self.assertNotEqual(a["id"], b["id"])
         self.assertIn("weeks 1, 3", a["title"])

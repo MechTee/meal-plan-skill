@@ -16,6 +16,8 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter as L
 from openpyxl.formatting.rule import CellIsRule, FormulaRule
 from openpyxl.comments import Comment
+from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.worksheet.properties import PageSetupProperties
 
 sys.path.insert(0, __import__("os").path.dirname(__file__))
 import mealplan as M
@@ -26,6 +28,7 @@ HDR_FILL = PatternFill("solid", fgColor="E8ECE6")
 MEAL_FILL = PatternFill("solid", fgColor="F4F6F2")
 TOT_FILL = PatternFill("solid", fgColor="D9DFD6")
 THIN = Side(style="thin", color="BBBBBB")
+TABS = {"summary": "2E7D45", "reference": "8A938C", "training": "6BC383", "rest": "7FB2EC"}
 
 
 def f(color=BLACK, bold=False, size=10, italic=False):
@@ -43,6 +46,18 @@ def put(ws, ref, value, color=BLACK, bold=False, fmt=None, fill=None, italic=Fal
     if wrap:
         c.alignment = Alignment(wrap_text=True, vertical="top")
     return c
+
+
+def printable(ws, tab, header=None, area=None):
+    """Tab colour and paper setup: A4 landscape, all columns on one page, header row repeated."""
+    ws.sheet_properties.tabColor = TABS[tab]
+    ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    ws.page_setup.orientation, ws.page_setup.paperSize = "landscape", ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    if header:
+        ws.print_title_rows = f"{header}:{header}"
+    if area:
+        ws.print_area = area
 
 
 MAC_COLS = [("kcal", "kcal", "#,##0"), ("protein_g", "Protein g", "0"), ("fat_g", "Fat g", "0"),
@@ -140,6 +155,7 @@ def build_ingredients(wb, plan):
     ws.column_dimensions.group(L(AA0), L(DIG - 1), hidden=False, outline_level=1)
     ws.freeze_panes = "B6"
     ws.row_dimensions[5].height = 42
+    printable(ws, "reference", header=5, area=f"A1:J{r - 1}")   # macros and source; the other 35 columns are for the screen
     return rows
 
 
@@ -180,13 +196,18 @@ def build_day(wb, plan, day, d=None, sheet=None, weeks=None):
     put(ws, "A1", title, bold=True, size=13)
     free = T.get("free_kcal")
     put(ws, "A2", f"Target: {t.get('kcal', 0):,} kcal planned" + (f" (+{free} free)" if free else "") +
-        ". Grams in blue are editable; nutrients come from the Ingredients sheet.", color=GREY, italic=True)
+        ". Grams in blue are editable. To swap an ingredient, pick another ID in column D: name and nutrients follow.",
+        color=GREY, italic=True)
     heads = ["Meal / ingredient", "Sub-group", "Amount (g/ml)", "Ingredient ID (lookup)"] + [h for _, h, _ in MAC_COLS]
     for i, h in enumerate(heads, 1):
         put(ws, f"{L(i)}4", h, bold=True, fill=HDR_FILL, wrap=True)
+    ids = DataValidation(type="list", formula1=f"OFFSET(Ingredients!${L(IDC)}${ING_FIRST},0,0,COUNTA({ing_rng(IDC)}),1)",
+                         allow_blank=True, showErrorMessage=True, errorTitle="Unknown ingredient",
+                         error="Pick an ID from the list. To use a new food, add its row on the Ingredients sheet first.")
+    ws.add_data_validation(ids)
     r = 5
     meals = []
-    for m in d.get("meals", []):
+    for m in M.day_meals(d):
         put(ws, f"A{r}", m["name"], bold=True, fill=MEAL_FILL)
         for c in range(2, 13):
             ws.cell(r, c).fill = MEAL_FILL
@@ -196,11 +217,11 @@ def build_day(wb, plan, day, d=None, sheet=None, weeks=None):
         first = r
         for p in m.get("parts", []):
             for k, g, sub, _ in M.part_lines(plan, p):
-                ing = plan["ingredients"][k]
-                put(ws, f"A{r}", "   " + ing["name"])
+                put(ws, f"A{r}", f'=IFERROR("   "&INDEX({ing_rng(1)},MATCH($D{r},{ing_rng(IDC)},0)),"   ? "&$D{r})')
                 put(ws, f"B{r}", sub, color=GREY)
                 put(ws, f"C{r}", round(g, 2), color=BLUE, fmt="0.#")
-                put(ws, f"D{r}", IDS[k], color=GREEN)
+                put(ws, f"D{r}", IDS[k], color=BLUE)
+                ids.add(f"D{r}")
                 for j, (_, _, fmt) in enumerate(MAC_COLS):
                     col = L(5 + j)
                     put(ws, f"{col}{r}", f"=IFERROR($C{r}*N(INDEX({ing_rng(2 + j)},MATCH($D{r},{ing_rng(IDC)},0)))/100,0)", fmt=fmt)
@@ -248,6 +269,7 @@ def build_day(wb, plan, day, d=None, sheet=None, weeks=None):
         ws.column_dimensions[L(i)].width = 11
     ws.row_dimensions[4].height = 30
     ws.freeze_panes = "B5"
+    printable(ws, "rest" if d.get("type") == "rest" else "training", header=4)
     return {"sheet": sheet, "day": day, "weeks": weeks, "meals": meals, "total": tot, "type": d.get("type", "training"),
             "title": title, "row_label": row_label}
 
@@ -298,6 +320,7 @@ def build_micros(wb, plan, days):
     for j in range(len(MICRO_KEYS)):
         ws.column_dimensions[L(2 + j)].width = 12
     ws.freeze_panes = "B4"
+    printable(ws, "reference")
     return totals, gaps
 
 
@@ -339,6 +362,7 @@ def build_eaa(wb, plan, days):
     for c in range(2, 16):
         ws.column_dimensions[L(c)].width = 12
     ws.freeze_panes = "B4"
+    printable(ws, "reference")
     return totals
 
 
@@ -568,6 +592,7 @@ def build_week(wb, plan, days, mic_tot, eaa_tot, mic_gap=None):
     for c in range(2, 26):
         ws.column_dimensions[L(c)].width = 12
     ws.freeze_panes = "B5"
+    printable(ws, "summary")
 
 
 IDS = {}

@@ -10,7 +10,8 @@ profile.json (anything missing falls back to a stated default):
   "sessions": [{"type": "resistance_vigorous", "minutes": 75, "per_week": 6, "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]}],
   "training_days": 6,                      (distinct days with any training, 0–7; or give "days" per session)
   "goal": "cut"|"maintain"|"recomp"|"lean_gain"|"gain", "rate_pct_bw_per_week": 0.5,
-  "sport_focus": "strength"|"hypertrophy"|"endurance"|"team"|"mixed",
+  "sport_focus": "strength"|"hypertrophy"|"endurance"|"team"|"mixed"|"general",
+                                           (default hypertrophy; general = no sport to fuel: everyday health and weight)
   "diet": "omnivore"|"pescatarian"|"vegetarian"|"vegan",
   "protein_g_per_kg": null, "fat_pct": null,
   "sweat_l_per_session": 1.0, "sweat_sodium_mg_per_l": 1000,
@@ -31,6 +32,13 @@ MET = {  # Compendium of Physical Activities (Ainsworth 2011 / Herrmann 2024), g
     "climbing": 7.5, "yoga": 2.5, "walking_brisk": 4.3, "hiking": 6.0,
 }
 BASE_PAL = {"desk": 1.25, "standing": 1.4, "manual": 1.6}  # incl. thermic effect of food, excl. extra steps/training
+CARB_GUIDE = {"strength": (4, 7), "hypertrophy": (4, 7), "team": (5, 8), "endurance": (6, 10), "mixed": (4, 7),
+              "general": None}                               # g/kg on training days; no sport, no guideline
+# Protein ranges per kg body weight come from mostly lean people, and body fat raises the need very little. So with a
+# body-fat estimate the target never exceeds the top of its range expressed per kg fat-free mass: 3.1 in a cut (Helms
+# 2014, stated per kg FFM), 2.6 otherwise (2.2 g/kg at about 15 % body fat), 2.0 for the general profile (1.6 g/kg at
+# about 20 %). Lean athletes stay below these limits.
+PROTEIN_MAX_PER_KG_FFM = {"cut": 3.1, "other": 2.6, "general": 2.0}
 
 # Reference values (floor): DGE/ÖGE reference values for nutrient intake, adults 25–<51 years, not pregnant or
 # breastfeeding. Each entry: male, female, UL, note, type, year of derivation ("Stand Ableitung") and source page.
@@ -38,11 +46,11 @@ BASE_PAL = {"desk": 1.25, "standing": 1.4, "manual": 1.6}  # incl. thermic effec
 # (form, limit) applies only to that form (see FORMS in mealplan.py) — e.g. the magnesium UL covers
 # supplemental/added magnesium, the vitamin A UL preformed retinol, the folate UL supplemental/added folate
 # (folic acid and the 5-MTHF salts combined — EFSA 2023, doi:10.2903/j.efsa.2023.8353).
-# Checked against dge.de on 2026-10-24 (3rd edition, printed Sept 2025); re-check when the DGE publishes revisions.
+# Checked against dge.de on 2026-12-29 (3rd edition, printed Sept 2025); re-check when the DGE publishes revisions.
 REFERENCE = {
     "name": "DGE/ÖGE reference values for nutrient intake, 3rd edition (2025)",
     "population": "adults 25–<51 years, not pregnant or breastfeeding",
-    "checked": "2026-10-24",
+    "checked": "2026-12-29",
     "url": "https://www.dge.de/wissenschaft/referenzwerte/",
 }
 _DGE = "https://www.dge.de/wissenschaft/referenzwerte/"
@@ -59,7 +67,7 @@ REF_DATA = {  # key: (male, female, UL, note, type, derived, page)
                   "recommendation", 2015, "folat/"),
     "b12_ug": (4.0, 4.0, None, "vegan: must supplement; absorption saturates — dose per pack", "estimated value", 2018, "vitamin-b12/"),
     "potassium_mg": (4000, 4000, None, "estimated value", "estimated value", 2016, "kalium/"),
-    "phosphorus_mg": (550, 550, None, "DGE lowered from 700 mg", "estimated value", 2024, "phosphor/"),
+    "phosphorus_mg": (550, 550, None, "DGE lowered from 700 mg", "estimated value", 2022, "phosphor/"),
     "magnesium_mg": (350, 300, [("magnesium_added_mg", 250)], "UL 250 mg applies to supplemental/added magnesium only", "estimated value", 2021, "magnesium/"),
     "calcium_mg": (1000, 1000, 2500, "", "recommendation", 2013, "calcium/"),
     "zinc_mg": (14, 8, 25, "phytate-dependent (low/medium/high: ♂ 11/14/16, ♀ 7/8/10)", "recommendation", 2019, "zink/"),
@@ -71,7 +79,7 @@ REF_DATA = {  # key: (male, female, UL, note, type, derived, page)
     "vitC_mg": (110, 95, None, "smokers 155/135 mg; no UL; GI upset above ~1 g supplemental", "recommendation", 2015, "vitamin-c/"),
     "vitD_ug": (20, 20, 100, "assumes no sun synthesis", "estimated value", 2012, "vitamin-d/"),
     "vitE_mg": (8, 8, 300, "DGE revised to 8 mg (RRR-α-tocopherol) for all adults", "estimated value", 2024, "vitamin-e/"),
-    "vitK_ug": (70, 60, None, "estimated value; 80/65 µg from 51 years", "estimated value", 2000, "vitamin-k/"),
+    "vitK_ug": (70, 60, None, "estimated value", "estimated value", 2000, "vitamin-k/"),
     "sodium_mg": (1500, 1500, None, "general advice: ≤ 6 g salt; athletes add sweat losses", "estimated value", 2016, "natrium/"),
     "nitrate_mg": (None, None, None, "performance dose ~6–8 mmol (≈ 370–500 mg) 2–3 h pre-session", "performance target", None, None),
 }
@@ -81,7 +89,28 @@ REF = {k: v[:4] for k, v in REF_DATA.items()}   # (male, female, UL, note) — k
 def ref_source(k):
     m, f, ul, note, typ, year, page = REF_DATA[k]
     return {"type": typ, "derived": year, "url": (_DGE + page) if page else None}
-REF_KCAL = {"male": 2400, "female": 1900}
+
+
+REF_KCAL = {"male": 2300, "female": 1800}     # energy the B1, B2, B3 and B6 aims are scaled from (DGE, PAL 1.4)
+WATER_L_PER_KG = 0.035
+# The other adult age bands of the same tables, only where they differ from the 25–<51 values above. Iron for women
+# depends on menopause as well and is set in compute().
+AGE_BANDS = {
+    "19–<25": {"from": 19, "thiamin_mg": (1.3, 1.0), "niacin_mg": (16, 13), "kcal": {"male": 2400, "female": 1900}},
+    "25–<51": {"from": 25},
+    "51–<65": {"from": 51, "riboflavin_mg": (1.3, 1.0), "niacin_mg": (15, 11), "vitK_ug": (80, 65),
+               "kcal": {"male": 2200, "female": 1700}, "water_l_per_kg": 0.030},
+    "65+": {"from": 65, "thiamin_mg": (1.1, 1.0), "riboflavin_mg": (1.3, 1.0), "niacin_mg": (14, 11),
+            "vitA_rae_ug": (800, 700), "vitK_ug": (80, 65),
+            "kcal": {"male": 2100, "female": 1700}, "water_l_per_kg": 0.030},
+}
+
+
+def age_band(age):
+    """(name, differences from 25–<51) of an adult's age band. At 18 the 25–<51 values apply, see population()."""
+    if age < 19:
+        return "25–<51", {}
+    return next((name, band) for name, band in reversed(AGE_BANDS.items()) if age >= band["from"])
 
 
 def bmr(p):
@@ -159,15 +188,14 @@ def training_days(p):
 # rounded up and the weekly exercise energy is averaged over those days (nothing is dropped)
 FRACTION_NOTE = ("; fractional sessions per week are rounded up to whole training days and their weekly "
                  "exercise energy is averaged over them")
-REFERENCE_POPULATION = f"{REFERENCE['population']} ({REFERENCE['name']})"
 
 
 def population(p):
     """Route the profile: which population the built-in reference table covers.
 
-    Returns (status, reason): "exact" (adults 25–<51), "approximate" (other adult ages — the table is
-    used but some D-A-CH values differ by age band; outputs say so), or "unsupported" (minors,
-    pregnancy, breastfeeding — different requirements; this calculator must not produce targets)."""
+    Returns (status, reason): "exact" (adults from 19, with the values of their age band), "approximate"
+    (18, which D-A-CH counts as 15–<19 — the 25–<51 values are used and outputs say so), or "unsupported"
+    (minors, pregnancy, breastfeeding — different requirements; this calculator must not produce targets)."""
     age = p.get("age")
     if not isinstance(age, (int, float)) or age <= 0:
         raise ValueError("age is required (years) — reference values depend on it")
@@ -183,17 +211,12 @@ def population(p):
     if p.get("breastfeeding"):
         return "unsupported", ("breastfeeding: energy and several nutrient needs are higher (e.g. folate 450 µg folate "
                                "equivalents) and need individual dietetic guidance")
-    if 25 <= age < 51:
-        return "exact", REFERENCE_POPULATION
     if age < 19:
         return "approximate", (f"age {age:g} is in the D-A-CH 15–<19 band — an adolescent band, not an adult one: "
                                "calcium is 1,200 mg there (applied below), and energy and several vitamins and "
                                "minerals also differ from the 25–<51 table — check every target against the 15–<19 "
                                "values before using them; still growing, so no aggressive deficits or weight cutting")
-    band = "19–<25" if age < 25 else ("51–<65" if age < 65 else "65+")
-    return "approximate", (f"age {age:g} is in the D-A-CH {band} band; the built-in table is for 25–<51, and some values "
-                           "differ by age (e.g. energy, vitamin B1/B2/niacin, and for 65+ protein ≥ 1.0 g/kg and fluid) — "
-                           "check the targets against that age band before using them")
+    return "exact", ""
 
 
 def compute(p):
@@ -205,8 +228,13 @@ def compute(p):
     p = dict(p)
     p.setdefault("sex", "male"); p.setdefault("occupation", "desk"); p.setdefault("steps_per_day", 7000)
     p.setdefault("sessions", []); p.setdefault("goal", "maintain"); p.setdefault("diet", "omnivore")
-    p.setdefault("sport_focus", "hypertrophy")
-    w = p["weight_kg"]
+    focus_given = bool(p.get("sport_focus"))
+    p["sport_focus"] = focus = p.get("sport_focus") or "hypertrophy"
+    if focus not in CARB_GUIDE:
+        raise ValueError(f"sport_focus must be one of {', '.join(CARB_GUIDE)}")
+    general = focus == "general"
+    w, age = p["weight_kg"], p["age"]
+    band, own = age_band(age)
     b = bmr(p)
     base = b["used"] * BASE_PAL.get(p["occupation"], 1.25)
     steps = 0.00042 * w * max(0, p["steps_per_day"] - 3000)
@@ -222,6 +250,9 @@ def compute(p):
     notes = []
     if day_basis.startswith("assumed"):
         notes.append(day_basis)
+    if not focus_given and not p["sessions"]:
+        notes.append('no training sessions and no sport_focus given: these are targets for a lifter. Add the sessions, or set '
+                     'sport_focus "general" for someone who does not train')
     train_extra = sess_week / n_train if n_train else 0   # average exercise on a training day
     tdee_rest = base + steps
     tdee_train = tdee_rest + train_extra
@@ -241,25 +272,49 @@ def compute(p):
     kcal_rest = round((tdee_rest + adj) / 50) * 50
 
     plant = {"vegan": 1.10, "vegetarian": 1.05}.get(p["diet"], 1.0)
+    ffm, bmi = b.get("ffm_kg"), w / (p["height_cm"] / 100) ** 2
+    if age >= 65 and goal == "cut":
+        notes.append(f"weight loss at {age:g} with a BMI of {bmi:.1f}: " + (
+            "ESPEN's geriatrics guideline advises against it below a BMI of 30, because it costs muscle and strength. "
+            "Suggest a stable weight with enough protein and strength training instead" if bmi < 30 else
+            "only for a health reason and after talking to the doctor, slowly and together with exercise, because it also "
+            "costs muscle and strength (ESPEN geriatrics guideline)"))
     if p.get("protein_g_per_kg"):
-        pkg = p["protein_g_per_kg"]
-    elif goal == "cut":
-        pkg = 2.4
-    elif p["sport_focus"] in ("strength", "hypertrophy"):
-        pkg = 2.0
+        grams = p["protein_g_per_kg"] * w
     else:
-        pkg = 1.7
-    protein = round(pkg * w * plant / 5) * 5
-    fat_pct = p.get("fat_pct") or 0.25
-    fat = round(max(fat_pct * (kcal_train + kcal_rest) / 2 / 9, 0.8 * w))
-    carb_guide = {"strength": (4, 7), "hypertrophy": (4, 7), "team": (5, 8), "endurance": (6, 10), "mixed": (4, 7)}[p["sport_focus"]]
+        if general:
+            pkg = 1.2 if goal == "maintain" else 1.6        # 1.2–1.6 g/kg for weight management (Leidy 2015)
+        elif goal == "cut":
+            pkg = 2.4
+        elif focus in ("strength", "hypertrophy"):
+            pkg = 2.0
+        else:
+            pkg = 1.7
+        grams = pkg * w
+        if ffm:
+            top = PROTEIN_MAX_PER_KG_FFM["general" if general else "cut" if goal == "cut" else "other"]
+            if grams > top * ffm:
+                grams = top * ffm
+                notes.append(f"protein is set from lean mass ({top:g} g per kg fat-free mass) instead of {pkg:g} g/kg body "
+                             "weight, because body fat hardly raises the need")
+        elif bmi >= 30:
+            if general:
+                grams = pkg * 30 * (p["height_cm"] / 100) ** 2
+            notes.append(f"BMI {bmi:.0f} without a body-fat estimate: " +
+                         ("protein counts body weight up to BMI 30 only" if general else f"protein at {pkg:g} g/kg may be more than needed") +
+                         " — ask for a body-fat estimate (a rough one is enough) to set protein from lean mass")
+    protein = round(grams * plant / 5) * 5
+    fat_pct = p.get("fat_pct") or (0.30 if general else 0.25)
+    fat_min = 0 if general else 0.8 * w                      # the per-kg floor is for athletes; it overshoots at high body fat
+    fat = round(max(fat_pct * (kcal_train + kcal_rest) / 2 / 9, fat_min))
+    carb_guide = CARB_GUIDE[focus]
     carb_t = round((kcal_train - protein * 4 - fat * 9) / 4)
-    if carb_t / w < carb_guide[0] and not p.get("fat_pct"):
+    if carb_guide and carb_t / w < carb_guide[0] and not p.get("fat_pct"):
         # make room for carbs: drop fat toward 20 % of energy / 0.8 g/kg before anything else
         fat = round(max(0.20 * (kcal_train + kcal_rest) / 2 / 9, 0.8 * w))
         carb_t = round((kcal_train - protein * 4 - fat * 9) / 4)
         notes.append("fat lowered toward 20 % of energy to make room for carbohydrate")
-    if carb_t / w < carb_guide[0]:
+    if carb_guide and carb_t / w < carb_guide[0]:
         notes.append(f"training-day carbs {carb_t / w:.1f} g/kg are below the {carb_guide[0]}–{carb_guide[1]} g/kg guideline: "
                      "energy may be underestimated (check session intensity/METs) or protein is set high — discuss")
     carb_r = round((kcal_rest - protein * 4 - fat * 9) / 4)
@@ -289,35 +344,44 @@ def compute(p):
     micros = {}
     avg_kcal = (kcal_train * n_train + kcal_rest * (7 - n_train)) / 7
     for k, (m, f, ul, note) in REF.items():
+        if k == "nitrate_mg" and general:
+            continue                                         # not a nutrient need: a dose before training
+        m, f = own.get(k, (m, f))
         floor = m if sex == "male" else f
         aim = floor
         why = note
         if k in ("thiamin_mg", "riboflavin_mg", "niacin_mg", "b6_mg") and floor:
-            aim = round(floor * max(1.0, avg_kcal / REF_KCAL[sex]), 2)
+            aim = round(floor * max(1.0, avg_kcal / own.get("kcal", REF_KCAL)[sex]), 2)
             why = f"scaled to {avg_kcal:.0f} kcal/day"
-        if k == "magnesium_mg":
+        if k == "magnesium_mg" and not general:
             aim = round(floor * 1.2)
             why = "+20 % for sweat losses and training load"
         if k == "zinc_mg":
             tier = {"vegan": 1, "vegetarian": 1}.get(p["diet"], 0)
             floor = (16 if tier else 14) if sex == "male" else (10 if tier else 8)
-            aim = round(floor * 1.1, 1)
-            why = ("high-phytate (plant-based) tier" if tier else "medium-phytate tier") + ", +10 % for sweat"
+            aim = floor if general else round(floor * 1.1, 1)
+            why = ("high-phytate (plant-based) tier" if tier else "medium-phytate tier") + ("" if general else ", +10 % for sweat")
         if k == "iron_mg":
-            # DGE 2023: 16 mg menstruating · 11 mg premenopausal without menstruation · 14 mg postmenopausal
-            if sex == "female" and p.get("postmenopausal"):
+            # DGE 2023: 16 mg menstruating · 11 mg premenopausal without menstruation · 14 mg postmenopausal and from 65
+            answer = p.get("menstruating")                   # null counts as not asked
+            periods = sex == "female" and answer is not False
+            if sex == "female" and (p.get("postmenopausal") or age >= 65 or (age >= 51 and not periods)):
+                periods = False
                 floor = aim = 14
                 why = "14 mg after menopause (DGE)"
-            elif sex == "female" and p.get("menstruating", True) is False:
+            elif sex == "female" and not periods:
                 floor = aim = 11
                 why = ("11 mg premenopausal without menstruation (DGE) — set postmenopausal: true if after "
                        "menopause (14 mg); if periods stopped because of low energy availability, that needs review")
+            elif periods and age >= 51 and answer is None:
+                notes.append("iron is set for a woman who still has periods (16 mg). After menopause it is 14 mg: ask, and set "
+                             "postmenopausal: true")
             if p["diet"] in ("vegetarian", "vegan"):
                 aim = round(floor * 1.8)
                 why = "×1.8 for non-haem iron bioavailability (IOM); check ferritin"
-            if sex == "female" and p.get("menstruating", True):
+            if periods:
                 why += "; menstruating athletes: screen ferritin"
-        if k == "calcium_mg" and p["age"] < 19:
+        if k == "calcium_mg" and age < 19:
             floor, aim = max(floor, 1200), max(aim, 1200)
             why = "D-A-CH 15–<19 band: 1,200 mg"
         if k == "calcium_mg" and sex == "female" and p.get("low_energy_availability_risk"):
@@ -332,7 +396,7 @@ def compute(p):
         if k == "nitrate_mg":
             floor, aim = 0, 400
             why = "training days only; EFSA ADI 3.7 mg/kg is set for additives — vegetable intake above it is normal"
-        if k == "vitC_mg":
+        if k == "vitC_mg" and not general:
             aim = max(floor, 150)
             why = "150 mg covers heavy training; no benefit shown for megadoses"
         if isinstance(ul, list):
@@ -341,37 +405,42 @@ def compute(p):
         else:
             micros[k] = {"floor": floor, "aim": aim, "ul": ul, "note": why, "source": ref_source(k)}
 
-    # energy availability: intake minus planned exercise, per kg fat-free mass
-    ffm = b.get("ffm_kg")
-    ea = {"training": energy.assess(kcal_train, train_extra if n_train else 0, ffm),
-          "rest": energy.assess(kcal_rest, 0, ffm),
-          "week_avg": energy.assess((kcal_train * n_train + kcal_rest * (7 - n_train)) / 7, sess_week / 7, ffm),
-          "method": "EA = (intake − planned exercise above resting) / FFM; steps and job activity not subtracted"}
-    if ffm is None:
+    # energy availability: intake minus planned exercise, per kg fat-free mass. It screens people who train; without sport the
+    # comparison with the BMR above is the lower bound, and a normal deficit at high body fat would raise a false alarm here.
+    ea = {} if general else {
+        "training": energy.assess(kcal_train, train_extra if n_train else 0, ffm),
+        "rest": energy.assess(kcal_rest, 0, ffm),
+        "week_avg": energy.assess((kcal_train * n_train + kcal_rest * (7 - n_train)) / 7, sess_week / 7, ffm),
+        "method": "EA = (intake − planned exercise above resting) / FFM; steps and job activity not subtracted"}
+    if ffm is None and not general:
         if goal == "cut" or sess_week / 7 > 300:
             notes.append("energy availability not computed: no body-fat estimate, so fat-free mass is unknown — "
                          "ask for one (even a rough range) before setting a deficit for a heavily training athlete")
-    else:
+    elif ea:
         for k in ("training", "week_avg"):
             if ea[k]["band"] == "low":
                 notes.append(f"energy availability {k.replace('_', ' ')}: {energy.describe(ea[k])}")
 
     if status == "approximate":
         notes.append("reference values: " + reason)
+    covered = f"adults {band} years, not pregnant or breastfeeding"
     return {
         "training_days": n_train, "training_day_basis": day_basis,
         "energy_availability": ea,
-        "supported": True, "population": status, "reference_population": REFERENCE_POPULATION,
+        "supported": True, "population": status, "reference_population": f"{covered} ({REFERENCE['name']})",
         "feasible": True,
         "bmr": b, "base_pal": BASE_PAL.get(p["occupation"]), "steps_kcal": round(steps),
         "session_kcal": [round(x) for x in sess_day], "tdee": {"training": round(tdee_train), "rest": round(tdee_rest), "avg": round(tdee_avg)},
         "goal_adjust_kcal": round(adj), "notes": notes, "protein_g_per_kg": round(protein / w, 2),
-        "carb_guide_g_per_kg": carb_guide, "water_l": round(0.035 * w + p.get("sweat_l_per_session", 1.0) * sum(s["per_week"] for s in p["sessions"]) / 7, 1),
+        # DGE: about 1.5 L of drinks for adults; 35 ml per kg is for athletes and overshoots at high body fat
+        "carb_guide_g_per_kg": carb_guide,
+        "water_l": 1.5 if general else round(own.get("water_l_per_kg", WATER_L_PER_KG) * w
+                                             + p.get("sweat_l_per_session", 1.0) * sum(s["per_week"] for s in p["sessions"]) / 7, 1),
         "targets": {
             "training": {"kcal": kcal_train, "protein_g": protein, "carb_g": carb_t, "fat_g": fat},
             "rest": {"kcal": kcal_rest, "protein_g": protein, "carb_g": carb_r, "fat_g": fat},
-            "fiber_min": 30, "salt_max": 6, "micros": micros,
-            "reference": dict(REFERENCE),
+            "fiber_min": 30, "salt_max": 6, **({"sport_focus": "general"} if general else {}), "micros": micros,
+            "reference": {**REFERENCE, "population": covered},
         },
     }
 
@@ -392,7 +461,6 @@ def summary(p, r):
     for d in ("training", "rest"):
         x = t[d]
         L.append(f"| {d} | {x['kcal']} | {x['protein_g']} ({x['protein_g'] / w:.1f}/kg) | {x['carb_g']} | {x['fat_g']} | {x['carb_g'] / w:.1f} |")
-    lo, hi = r["carb_guide_g_per_kg"]
     ea = r.get("energy_availability", {})
     if ea:
         L.append("\nEnergy availability (intake − planned exercise, per kg fat-free mass):")
@@ -400,7 +468,9 @@ def summary(p, r):
             L.append(f"- {lab}: {energy.describe(ea[k])}")
     for n in r.get("notes", []):
         L.append(f"\nNote: {n}")
-    L.append(f"\nSport guideline for carbs: {lo}–{hi} g/kg on training days. Water ≈ {r['water_l']} L/day plus drinks around sessions.")
+    guide = r["carb_guide_g_per_kg"]
+    L.append("\n" + (f"Sport guideline for carbs: {guide[0]}–{guide[1]} g/kg on training days. " if guide else "") +
+             f"Water ≈ {r['water_l']} L/day" + (" plus drinks around sessions." if r["session_kcal"] else "."))
     ref = t["reference"]
     L += ["", "## Micronutrients (per day)",
           f"Floor = {ref['name']}, {ref['population']} (checked {ref['checked']}). Aim = athlete adjustment. UL = EFSA.",

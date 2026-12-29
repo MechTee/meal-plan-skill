@@ -10,7 +10,7 @@ CLI:
   python mealplan.py check   plan.json            -> markdown report (targets, micros, batches, cost)
   python mealplan.py compute plan.json out.json   -> computed.json used by the builders
 """
-import json, math, os, sys, datetime as dt
+import functools, json, math, os, re, sys, datetime as dt
 from collections import defaultdict, OrderedDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -70,6 +70,44 @@ class PlanError(Exception):
     pass
 
 
+# ----------------------------------------------------------------------------- words on the pages
+
+UI_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "ui.json")
+
+
+@functools.lru_cache(maxsize=1)
+def _ui_languages():
+    with open(UI_FILE, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def language(plan):
+    """meta.language as a language tag ("en", "de", "de-AT"); English when it is not set."""
+    return str(plan.get("meta", {}).get("language") or "en")
+
+
+def labels(plan):
+    """Every fixed word on the pages: English, replaced by the built-in language meta.language names, replaced
+    by meta.ui (the athlete's own wording, or a language that is not built in)."""
+    built_in = _ui_languages()
+    return {**built_in["en"], **built_in.get(language(plan).split("-")[0].lower(), {}),
+            **(plan.get("meta", {}).get("ui") or {})}
+
+
+def missing_labels(plan):
+    """Labels that will show in English although the plan asks for another language."""
+    built_in = _ui_languages()
+    lang = language(plan).split("-")[0].lower()
+    if lang in built_in:
+        return []
+    return sorted(set(built_in["en"]) - set(plan.get("meta", {}).get("ui") or {}))
+
+
+def say(text, **values):
+    """Fill {placeholders} in a label; unknown ones stay as they are. Never str.format: labels come from the plan."""
+    return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], m[0])), text)
+
+
 # ----------------------------------------------------------------------------- loading
 
 def load(path):
@@ -88,6 +126,27 @@ def _item(it):
 
 
 ALLERGY_STATUSES = ("none", "known", "unknown")
+CLOCK = re.compile(r"([01]?\d|2[0-3]):[0-5]\d")
+HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def _ui_errors(ui):
+    """meta.ui may only replace labels that exist, and only use the placeholders the original fills in."""
+    if not isinstance(ui, dict):
+        return ["meta.ui must be an object of labels (see assets/ui.json)"]
+    en, errs = _ui_languages()["en"], []
+    for k, v in ui.items():
+        if k not in en:
+            errs.append(f"meta.ui: unknown label '{k}' (see assets/ui.json)")
+        elif not isinstance(v, str) or not v.strip():
+            errs.append(f"meta.ui.{k} must be text")
+        else:
+            used, filled = set(re.findall(r"\{\w+\}", v)), set(re.findall(r"\{\w+\}", en[k]))
+            if used - filled:
+                errs.append(f"meta.ui.{k}: nothing fills in {', '.join(sorted(used - filled))}")
+            if k.startswith("allergy_") and filled - used:      # without them the line no longer says which food or allergen
+                errs.append(f"meta.ui.{k} must contain {', '.join(sorted(filled - used))}")
+    return errs
 
 
 def validate(plan):
@@ -118,6 +177,10 @@ def validate(plan):
             key = _item(it)[0]
             if key not in ing:
                 errs.append(f"recipe {k}: unknown ingredient '{key}'")
+        acc = r.get("accent")                 # written into the page's CSS, so it must be a colour and nothing else
+        if acc is not None and not (isinstance(acc, list) and len(acc) == 2
+                                    and all(isinstance(c, str) and HEX_COLOUR.fullmatch(c) for c in acc)):
+            errs.append(f'recipe {k}: accent must be two colours, light and dark theme: ["#966300", "#EDBB45"]')
     for wk, dd in [("template", plan.get("days", {}))] + [
             (f"week {w}", d) for w, d in plan.get("week_overrides", {}).items()]:
         for day, d in dd.items():
@@ -139,8 +202,17 @@ def validate(plan):
     if len(sids) != len(set(sids)):
         errs.append("cycle.sessions: session ids must be unique")
     sd = plan.get("cycle", {}).get("start_date")
-    if sd and dt.date.fromisoformat(sd).weekday() != 0:
-        errs.append("cycle.start_date must be a Monday (week 1, day 1)")
+    try:
+        if dt.datetime.strptime(sd, "%Y-%m-%d").weekday() != 0:
+            errs.append("cycle.start_date must be a Monday (week 1, day 1)")
+    except (TypeError, ValueError):
+        errs.append('cycle.start_date is required: the Monday of week 1 as "YYYY-MM-DD" (every date on the pages is '
+                    "counted from it)")
+    before = plan.get("shopping", {}).get("batch_days_before", 0)
+    if isinstance(before, bool) or not isinstance(before, int) or not 0 <= before <= 6:
+        errs.append("shopping.batch_days_before must be a whole number of days from 0 to 6")
+    if plan.get("meta", {}).get("ui") is not None:
+        errs += _ui_errors(plan["meta"]["ui"])
     if errs:
         raise PlanError("\n".join(errs))
 
@@ -348,6 +420,19 @@ def day_groups(plan):
     return out
 
 
+def day_meals(d):
+    """Meals of a day in the order they are eaten. Times decide when every meal has one, except when the list
+    already runs around the clock once (a night shift: 18:00 … 23:00, 03:00 … 08:00), which stays as written."""
+    meals = d.get("meals", [])
+    times = [str(m.get("time") or "").rjust(5, "0") for m in meals]
+    if not all(CLOCK.fullmatch(x) for x in times):
+        return meals
+    steps_back = sum(a > b for a, b in zip(times, times[1:] + times[:1]))
+    if steps_back <= 1:
+        return meals
+    return [m for _, m in sorted(zip(times, meals), key=lambda x: x[0])]
+
+
 def meal_acc(plan, meal):
     acc = Acc()
     for p in meal.get("parts", []):
@@ -359,7 +444,7 @@ def meal_acc(plan, meal):
 def day_acc(plan, d):
     acc = Acc()
     meals = []
-    for m in d.get("meals", []):
+    for m in day_meals(d):
         ma = meal_acc(plan, m)
         acc.add(ma)
         meals.append((m, ma))
@@ -387,7 +472,7 @@ def sessions(plan):
         weeks = s.get("weeks") or list(range(1, cycle_weeks(plan) + 1))
         for w in weeks:
             out.append({"week": w, "day": s.get("day", "Sun"), "prior": bool(s.get("prior", False)),
-                        "label": s.get("label", "Cook day"), "cook": s["cook"]})
+                        "label": s.get("label") or labels(plan)["cook_day"], "cook": s["cook"]})
     return out
 
 
@@ -546,25 +631,28 @@ def inventory(plan, cycles=3):
 
 def _runs(plan):
     """Concrete shopping runs for one cycle: list of dicts with week/day/prior/kind/covers."""
-    W = cycle_weeks(plan)
+    W, L = cycle_weeks(plan), labels(plan)
     cfg = plan.get("shopping", {})
     runs = []
     st = cfg.get("stock_run", {"day": "Sat", "prior": True})
     runs.append({"id": "stock", "kind": "stock", "week": 1, "day": st.get("day", "Sat"), "prior": st.get("prior", True),
-                 "label": st.get("label", "Stock-up"), "store": st.get("store", "")})
+                 "label": st.get("label") or L["run_stock"], "store": st.get("store", "")})
     for i, s in enumerate(sessions(plan)):
         runs.append({"id": f"batch-{s['week']}-{i}", "kind": "batch", "week": s["week"], "day": s["day"],
-                     "prior": s["prior"], "label": cfg.get("batch_label", "Batch shop") + f" · {s['label']}",
+                     "prior": s["prior"], "label": (cfg.get("batch_label") or L["run_batch"]) + f" · {s['label']}",
                      "store": cfg.get("batch_store", ""), "session": s})
     fr = cfg.get("fresh_runs") or [{"day": "Sat", "prior": True, "covers": WEEKDAYS}]
     for w in range(1, W + 1):
         for j, f in enumerate(fr):
             runs.append({"id": f"fresh-{w}-{j}", "kind": "fresh", "week": w, "day": f["day"],
                          "prior": f.get("prior", False), "covers": f.get("covers", WEEKDAYS),
-                         "label": f.get("label", "Fresh run"), "store": f.get("store", "")})
+                         "label": f.get("label") or L["run_fresh"], "store": f.get("store", "")})
     for r in runs:
-        r["date"] = run_date(plan, r["week"], r["day"], r["prior"])
-        r["t"] = _ordkey(r["week"], r["day"], r["prior"], 0)
+        # shops may be closed on the cook day (Sundays): shopping.batch_days_before buys that many days ahead
+        before = cfg.get("batch_days_before", 0) if r["kind"] == "batch" else 0
+        day, phase = _ordkey(r["week"], r["day"], r["prior"], 0)
+        date = run_date(plan, r["week"], r["day"], r["prior"])
+        r["t"], r["date"] = (day - before, phase), date and date - dt.timedelta(days=before)
     runs.sort(key=lambda r: r["t"])
     return runs
 
@@ -625,13 +713,15 @@ def shopping(plan, cycles=None):
             when = _ordkey(w, day, False, 2)[0]
             for m in day_def(plan, w, day).get("meals", []):
                 for p in m.get("parts", []):
-                    if "recipe" in p and plan["recipes"][p["recipe"]]["kind"] == "batch":
+                    r = plan["recipes"][p["recipe"]] if "recipe" in p else {}
+                    if r.get("kind") == "batch":
                         continue  # bought with the cook session
+                    used = when - 1 if r.get("night_before") else when     # made the evening before it is eaten
                     for k, g, _, _ in part_lines(plan, p):
                         rid = fresh_by_week_day.get((w, day))
                         if not rid and _buy(ING[k]) not in ("stock", "none"):
                             warnings.append(f"no fresh run covers week {w} {day} ({ING[k]['name']})")
-                        add(k, g, rid, when)
+                        add(k, g, rid, used)
     for s in sessions(plan):
         rid = batch_run_for[(s["week"], s["day"], s["prior"])]
         when = _ordkey(s["week"], s["day"], s["prior"], 1)[0]
@@ -846,16 +936,22 @@ def scanned_ingredients(plan):
 
 
 def allergy_alerts(plan):
-    """Allergy lines every generated output shows prominently (pages, shopping lists, workbook).
-    [{"level": "warn"|"info", "text": …}] — warn while the status is unknown or the check has findings."""
-    a = allergy_check(plan)
+    """Allergy lines every generated output shows prominently (pages, shopping lists, workbook), in the plan's
+    language. [{"level": "warn"|"info", "text": …}] — warn while the status is unknown or the check has findings."""
+    a, L = allergy_check(plan), labels(plan)
+
+    def names(allergens):
+        return ", ".join(L.get("allergen_" + x, x) for x in allergens)
+
     if a["status"] == "unknown":
-        return [{"level": "warn", "text": "Allergies and intolerances NOT CONFIRMED — check every ingredient "
-                                          "with the athlete before cooking or buying anything on this page."}]
-    out = [{"level": "warn", "text": f} for f in a["flags"]]
+        return [{"level": "warn", "text": L["allergy_unknown"]}]
+    warn = [say(L["allergy_conflict"], name=c["ingredient"], list=names(c["allergens"])) for c in a["conflicts"]]
+    warn += [say(L["allergy_traces"], name=c["ingredient"], list=names(c["allergens"])) for c in a["traces"]]
+    if a["unchecked"]:
+        warn.append(say(L["allergy_unchecked"], list=", ".join(a["unchecked"])))
+    out = [{"level": "warn", "text": x} for x in warn]
     if a["status"] == "known":
-        out.append({"level": "info", "text": "Planned free of: " + ", ".join(a["items"]) +
-                    ". Check the label of every pack you buy — recipes and factories change."})
+        out.append({"level": "info", "text": say(L["allergy_free"], list=names(a["items"]))})
     return out
 
 
@@ -1022,8 +1118,29 @@ def limit_check(res, key, lim, L):
     return {**out, "status": "ok", "reason": ""}
 
 
+def general_profile(plan):
+    """True when the targets are for someone who does no sport (targets.py writes targets.sport_focus)."""
+    return plan.get("targets", {}).get("sport_focus") == "general"
+
+
+def foods_without(plan):
+    """nutrient or form key → names of the foods in the plan that have no value for it, the most used first."""
+    grams = defaultdict(float)
+    for g in day_groups(plan):
+        for m in g["def"].get("meals", []):
+            for p in m.get("parts", []):
+                for k, amt, _, _ in part_lines(plan, p):
+                    grams[k] += amt * len(g["weeks"])
+    out = defaultdict(list)
+    for k in sorted((k for k in grams if grams[k] > 0), key=grams.get, reverse=True):
+        for key in ing_nutrients(plan["ingredients"][k], 1)[1]:
+            out[key].append(plan["ingredients"][k]["name"])
+    return out
+
+
 def checks(plan, res):
     T = plan.get("targets", {})
+    general = general_profile(plan)
     alg = allergy_check(plan)
     out = {"days": [], "micros": [], "flags": list(alg["flags"]), "allergies": alg}
     for cd in res["cycle_days"]:
@@ -1048,7 +1165,9 @@ def checks(plan, res):
                                     f"{gap:.0%} of the food has no fibre value, so the true total may be higher")
             else:
                 out["flags"].append(f"{day}: fibre {n['fiber_g']:.0f} g under {T['fiber_min']} g")
-        if T.get("salt_max") and n["salt_g"] > T["salt_max"] * 1.5:
+        if T.get("salt_max") and general and round(n["salt_g"], 1) > T["salt_max"]:
+            out["flags"].append(f"{day}: salt {n['salt_g']:.1f} g is above {T['salt_max']:g} g")
+        elif T.get("salt_max") and n["salt_g"] > T["salt_max"] * 1.5:
             out["flags"].append(f"{day}: salt {n['salt_g']:.1f} g (pre-workout/intra salt may justify it — check)")
         sc = cd["total"]["score"]
         if sc and sc["scores"][sc["limiting"]] < 100:
@@ -1057,8 +1176,11 @@ def checks(plan, res):
     meta = plan.get("meta", {})
     ffm, ex = meta.get("ffm_kg"), meta.get("exercise_kcal") or {}
     out["energy_availability"] = []
+    if general:
+        out["ea_note"] = ("not used: it compares food with training, and these targets are for someone who does no sport "
+                          "(targets.py checks the intake against the resting need instead)")
     # every day definition of the cycle, week overrides included (#3); labels like "Sat (wk 2, 4)"
-    for g, cd in zip(day_groups(plan), res["cycle_days"]):
+    for g, cd in () if general else zip(day_groups(plan), res["cycle_days"]):
         d = g["def"]
         exercise = d.get("exercise_kcal", ex.get(d.get("type", "training")))
         r = energy.assess(cd["total"]["n"]["kcal"], exercise, ffm)
@@ -1077,7 +1199,7 @@ def checks(plan, res):
         out["ea_note"] = msg
         if meta.get("goal") == "cut":
             out["flags"].append(msg)
-    mt = T.get("micros", {})
+    mt, without = T.get("micros", {}), foods_without(plan)
     # every actual day of the cycle (W x 7), so week overrides count in averages and maxima
     actual = [cd for cd in res["cycle_days"] for _ in cd["weeks"]]
     for k, lim in mt.items():
@@ -1101,6 +1223,9 @@ def checks(plan, res):
                             else f"; {x['label']} peak {x['peak']:g} vs UL {x['ul']:g}"
                             for x in row["limits"] if x["status"] == "above")
             extra += "".join(f"; {x['reason']}" for x in row["limits"] if x["status"] == "unverified" and row["complete"])
+            gaps = without.get(k, [])
+            if gaps and (not row["complete"] or any(x["status"] == "unverified" for x in row["limits"])):
+                extra += "; no value in: " + ", ".join(gaps[:5]) + (f" and {len(gaps) - 5} more" if len(gaps) > 5 else "")
             out["flags"].append(f"micro {k}: {row['status']} — cycle avg {'≥ ' if not row['complete'] else ''}{tot_avg:.1f} "
                                 f"(floor {lim.get('floor')}, aim {lim.get('aim')}, UL {row['ul']}"
                                 + (f"; {miss:.0%} of the food has no value" if not row["complete"] else "") + f"){extra}")
@@ -1194,7 +1319,9 @@ def report(plan, res):
              f"(discards measured over {sh['budget_cycles_simulated']} simulated cycles). "
              f"First cycle at the till ≈ {sh['first_cycle_till_cost']:.2f} (includes stocking slow movers).")
     if sh["missing_price"]:
-        L.append(f"\nNo price yet: {', '.join(sh['missing_price'])}")
+        n = len({i["key"] for r in sh["runs"] for i in r["items"]})
+        L.append(f"\nThe real cost is higher: {len(sh['missing_price'])} of {n} items have no price yet "
+                 f"({'; '.join(sh['missing_price'])})")
     L.append("\n## Flags\n")
     L += [f"- {f}" for f in res["checks"]["flags"]] or ["- none"]
     return "\n".join(L)

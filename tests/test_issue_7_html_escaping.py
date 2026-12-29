@@ -10,71 +10,141 @@ PROBE = 'Oats "><img src=x onerror="window.__ingredientInjection=1">'
 QUOTES = "Mum's \"special\" <b>oats</b> & co"
 SCRIPT_CLOSE = "</script><script>window.__scriptInjection=1</script>"
 
-# Interpolations in template literals that are internal values (constants, loop indices, numbers
-# computed in the page, or HTML already built from esc()). Anything else must go through
-# esc()/num()/fmt()/money(). Adding a new entry here needs a reason.
-INTERNAL = {
-    "recipe_page.html": {"Math.floor(left/60)", "Math.min(n.nitrate_mg/800*100,100)", "Math.min(pct,100)", "NAMES[sc.limiting]",
-                         'String(left%60).padStart(2,"0")', "ce/t*100", "dCls", "fe/t*100", "i+1", "inner", "lCls", "label", "m", "pCls",
-                         "pe/t*100", "rows", "s", "shown", "w", "n===state.variant", 'on?" done":""', 'on?"checked":""',
-                         'k===sc.limiting && s<100 ?"lim":""', 'shown==="–"?"no data":fmt(pct)+" %"', "i",
-                         'D.aaNote ? " " + esc(D.aaNote) : ""',   # escaped inside the conditional
-                         # allergy banner (#2): constant class names and labels chosen by the level
-                         'a.level === "warn" ? "warn" : ""', 'a.level === "warn" ? "⚠ Allergy check: " : "Allergies: "',
-                         # #19: aria-labelledby ids built in the page from loop indices ("ing-n3 ing-a3")
-                         "labelledby"},
-    "shopping_list.html": {"W", "b.dataset.clear", "bits.join(\" · \")", "body", "c", "c===state.cycle", "cb.dataset.run", "done",
-                           "fmtDate(r.d)", 'isDone?" done":""', 'isNext?" next":""', "items.length", "items.length?done/items.length*100:0",
-                           "k", "k===state.filter", "l", 'on?" done":""', 'on?"checked":""', "open", "qty", "r.id", 'skip?"disabled":""',
-                           'skip?"skip":""', "state.cycle", "sub",
-                           'a.level === "warn" ? "warn" : ""', 'a.level === "warn" ? "⚠ Allergy check: " : "Allergies: "',
-                           "d.dataset.run",   # #20: a JS object key for the open/closed state, never markup
-                           "boxes.length", "boxes.length ? done / boxes.length * 100 : 0",   # #20: counts of checkboxes
-                           "idx", "uid++", "id",   # #19: DOM ids for aria-labelledby, built from counters ("r0i12")
-                           "H",   # #22: the horizon in cycles, Number(S.horizon) || 1
-                           # dates formatted by the browser from Date objects; numbers coerced with num()
-                           'a.toLocaleDateString(S.locale||"en-GB",{day:"numeric",month:"short"})',
-                           'b.toLocaleDateString(S.locale||"en-GB",{day:"numeric",month:"short"})',
-                           "Math.round(num(it.need))", "Math.round(num(it.need)).toLocaleString()",
-                           'r.store?" · "+esc(r.store):""', "isNext?'<span class=\"tag next\">next</span>':''"},
-}
+
+def page_script():
+    with open(os.path.join(ROOT, "assets", "page.html"), encoding="utf-8") as f:
+        t = f.read()
+    return t[t.index("<script>") + 8:t.index("</script>")]
 
 
-def interpolations(text):
-    text = text[text.index("<script>"):]
-    out, i = [], 0
-    while (j := text.find("${", i)) >= 0:
-        depth, k = 0, j + 2
-        while not (text[k] == "}" and depth == 0):
-            depth += {"{": 1, "}": -1}.get(text[k], 0)
-            k += 1
-        out.append(text[j + 2:k])
-        i = k
-    return out
+def template_literals(js):
+    """Every template literal of the script, nested ones included, as (tag, static parts, expressions)."""
+    found, n = [], len(js)
+
+    def quoted(i, q):
+        while js[i] != q:
+            i += 2 if js[i] == "\\" else 1
+        return i + 1
+
+    def regex(i):
+        in_class = False
+        while js[i] != "/" or in_class:
+            in_class = {"[": True, "]": False}.get(js[i], in_class)
+            i += 2 if js[i] == "\\" else 1
+        return i + 1
+
+    def code(i, nested):
+        """Read code up to the end (or, inside ${…}, to its closing brace); returns the index after it."""
+        depth, last = 0, ""
+        while i < n:
+            c = js[i]
+            if js.startswith("//", i):
+                i = js.index("\n", i)
+                continue
+            if js.startswith("/*", i):
+                i = js.index("*/", i) + 2
+                continue
+            if c in "\"'":
+                i, last = quoted(i + 1, c), c
+                continue
+            if c == "/" and (not last or last in "(,=:[!&|?{};+"):       # a regular expression, not a division
+                i, last = regex(i + 1), c
+                continue
+            if c == "`":
+                i, last = template(i), c
+                continue
+            if c == "}" and nested and not depth:
+                return i
+            depth += {"{": 1, "}": -1}.get(c, 0)
+            if not c.isspace():
+                last = c
+            i += 1
+        if nested or depth:
+            raise ValueError("unbalanced script")
+        return i
+
+    def template(i):
+        tag = re.search(r"[\w$]*$", js[max(0, i - 20):i])[0]
+        parts, exprs, start = [], [], i + 1
+        i += 1
+        while js[i] != "`":
+            if js.startswith("${", i):
+                parts.append(js[start:i])
+                end = code(i + 2, True)
+                exprs.append(js[i + 2:end].strip())
+                i = start = end + 1
+            else:
+                i += 2 if js[i] == "\\" else 1
+        parts.append(js[start:i])
+        found.append((tag, parts, exprs))
+        return i + 1
+
+    code(0, False)
+    return found
 
 
 class TemplateAudit(unittest.TestCase):
-    def test_every_interpolation_is_escaped_or_internal(self):
-        safe = re.compile(r"\s*(esc|num|fmt|money)\(")
-        for name, allowed in INTERNAL.items():
-            with open(os.path.join(ROOT, "assets", name), encoding="utf-8") as f:
-                exprs = interpolations(f.read())
-            for e in exprs:
-                if safe.match(e) or e in allowed:
-                    continue
-                # nested templates: their own ${} are checked separately; the outer conditional is fine if it only
-                # chooses between "" and a template literal
-                if re.fullmatch(r"[\w.\s>]+\?\s*`.*`\s*:\s*\"\"", e, re.S) or "esc(" in e and "`" in e:
-                    continue
-                self.fail(f"{name}: unescaped interpolation ${{{e}}}")
+    """Escaping is by construction: html`…` escapes every value put into it, and paint(), the only place that writes
+    markup into the page, takes nothing else. These checks make sure nobody walks around that."""
+    @classmethod
+    def setUpClass(cls):
+        cls.js = page_script()
+        cls.literals = template_literals(cls.js)
+
+    def test_the_scanner_sees_the_templates(self):
+        self.assertGreater(sum(tag == "html" for tag, _, _ in self.literals), 100)
+        got = template_literals("const a = /[`'\"]/g.test(x) ? html`<b title=\"${y}\">${z ? `<i>${q}` : ''}</b>` : 1 / 2; // `\n")
+        self.assertEqual(got, [("", ["<i>", ""], ["q"]), ("html", ['<b title="', '">', "</b>"], ["y", "z ? `<i>${q}` : ''"])])
+
+    def test_markup_is_written_in_one_place_only(self):
+        self.assertEqual(re.findall(r".*innerHTML.*", self.js),
+                         ["const paint = (el, h) => { el.innerHTML = str(h); };"])
+        self.assertEqual(self.js.count("new Html("), 1)               # only html`…` makes trusted markup
+        for sink in ("outerHTML", "insertAdjacentHTML", "document.write", "createContextualFragment", "DOMParser",
+                     "setHTML", "srcdoc", "eval(", "new Function", "javascript:"):
+            self.assertNotIn(sink, re.sub(r"//.*", "", self.js), sink)
+
+    def test_every_markup_literal_escapes_its_values(self):
+        for tag, parts, _ in self.literals:
+            if re.search(r"</?[a-zA-Z]", "\0".join(parts)):
+                self.assertEqual(tag, "html", parts[0][:80])
+
+    def test_values_stand_where_escaping_protects_them(self):
+        """Escaping protects text and quoted attributes. Tag names, unquoted attributes, handlers, URLs and styles need more."""
+        for tag, parts, exprs in self.literals:
+            if tag != "html":
+                continue
+            self.assertNotRegex("\0".join(parts), r"\son\w+\s*=", "inline event handler")
+            for before, e, after in zip(parts, exprs, parts[1:]):
+                self.assertNotRegex(before, r"[=<]$|</$", f"unquoted value: {before[-40:]}${{{e}}}")
+                attr = re.search(r'([\w-]+)="([^"]*)$', before)
+                if attr and attr[1] in ("href", "src") and not attr[2].startswith("#"):   # "#…" only leads to a view of this page
+                    self.assertRegex(e, r"^(safeUrl|recipeLink)\(", f"{attr[0]}${{{e}}}")
+                if attr and attr[1] == "style":
+                    if attr[2].endswith("width:"):                   # a percentage worked out in the page
+                        self.assertTrue(after.startswith("%"), f"{attr[0]}${{{e}}}")
+                    else:                                            # the two checked colours (AccentColours below)
+                        self.assertRegex(e, r"^hue\([\w.\[\]]+\)$", f"{attr[0]}${{{e}}}")
 
     def test_esc_covers_quotes_and_links_are_restricted(self):
-        for name in INTERNAL:
-            with open(os.path.join(ROOT, "assets", name), encoding="utf-8") as f:
-                t = f.read()
-            self.assertIn('"\'":"&#39;"', t)
-            self.assertIn("safeUrl", t)
-            self.assertNotRegex(t, r'href="\$\{esc\((?!safeUrl)')
+        self.assertIn('"\'":"&#39;"', self.js)
+        self.assertIn('x.protocol === "https:" || x.protocol === "http:"', self.js)
+
+
+class AccentColours(unittest.TestCase):
+    """Accents are written into style attributes, so anything but #RRGGBB is a plan error."""
+    def test_only_two_hex_colours_are_accepted(self):
+        with open(os.path.join(ROOT, "assets", "example_plan.json"), encoding="utf-8") as f:
+            p = json.load(f)
+        r = p["recipes"]["dal"]
+        r["accent"] = ["#A86F00", "#edbb45"]
+        M.validate(p)
+        for bad in (["#fff", "#000"], ["#A86F00"], "#A86F00", ["red;}</style><script>window.__x=1</script>", "#000000"],
+                    ["#A86F00;background:url(https://x.example/)", "#EDBB45"], ["#A86F00\n", "#EDBB45"], [1, 2]):
+            r["accent"] = bad
+            with self.assertRaises(M.PlanError, msg=bad) as e:
+                M.validate(p)
+            self.assertIn("accent", str(e.exception))
 
 
 def hostile_plan():
@@ -90,6 +160,12 @@ def hostile_plan():
     r["steps"].append([PROBE, '5"><img src=x onerror="window.__stepInjection=1">'])
     r["notes"].append(SCRIPT_CLOSE)
     p["meta"]["sources"] = [["evil", "javascript:window.__srcInjection=1"], ["ok", "https://fdc.nal.usda.gov/"]]
+    p["meta"]["workbook_notes"] = [PROBE, SCRIPT_CLOSE]
+    p["days"]["Mon"]["label"] = 'Monday (<img src=x onerror="window.__stepInjection=1">)'
+    p["days"]["Mon"]["meals"][0]["name"] = PROBE
+    p["cycle"]["sessions"][0]["label"] = 'Sunday "><img src=x onerror="window.__titleInjection=1">'
+    p["cycle"]["sessions"][0]["notes"] = [SCRIPT_CLOSE]
+    p["shopping"]["fresh_runs"][0]["label"] = PROBE
     return p
 
 
@@ -97,12 +173,21 @@ class RenderedData(unittest.TestCase):
     def test_script_data_cannot_close_the_script_element(self):
         p = hostile_plan()
         comp = json.loads(json.dumps(M.compute(p), default=M._json_default))
-        html = R.fill("recipe_page.html", p["recipes"]["oat_bowl"]["title"], R.recipe_data(p, comp, "oat_bowl"), R.ACCENTS[0])
-        script = html[html.index("const D = "):]
-        script = script[:script.index("\n")]
-        self.assertNotIn("<", script)
-        self.assertNotIn(">", script)
-        self.assertNotIn("<img", html[:html.index("<body>")])
+        for kind, ref in (("app", None), ("recipe", "oat_bowl"), ("shopping", None)):
+            html = R.fill(R.page_data(p, comp, kind, ref))
+            script = html[html.index("const APP = "):]
+            script = script[:script.index("\n")]
+            self.assertIn("__ingredientInjection", script)
+            self.assertNotIn("<", script)
+            self.assertNotIn(">", script)
+            self.assertNotIn("<img", html[:html.index("<body>")])
+            self.assertEqual(html.count("<script"), 1)
+
+    def test_a_placeholder_in_plan_text_is_not_filled_in(self):
+        p = hostile_plan()
+        p["recipes"]["oat_bowl"]["title"] = "__DATA__ __TITLE__"
+        html = R.fill(R.page_data(p, json.loads(json.dumps(M.compute(p), default=M._json_default)), "recipe", "oat_bowl"))
+        self.assertIn("<title>__DATA__ __TITLE__</title>", html)
 
 
 try:
@@ -127,22 +212,31 @@ class BrowserProbe(unittest.TestCase):
                     browser = pw.chromium.launch()
                 except Exception as e:  # no browser binary
                     self.skipTest(f"Chromium not available: {e}")
-                for page_name in ("oat_bowl.html", "shopping-list.html"):
+                monday = p["cycle"]["start_date"]
+                views = ["oat_bowl.html", "shopping-list.html", "meal-plan.html#shop", "meal-plan.html#recipe/oat_bowl",
+                         f"meal-plan.html#day/{monday}", f"meal-plan.html#week/{monday}", "meal-plan.html#recipes", "meal-plan.html#cook",
+                         *(f"meal-plan.html#cook/{c['id']}" for c in R.cookday_pages(p))]
+                for page_name in views:
                     page = browser.new_page()
                     errors = []
                     page.on("pageerror", lambda e: errors.append(str(e)))
+                    page.clock.set_fixed_time(monday + "T12:00")             # a date the shopping list covers
                     page.goto("file://" + os.path.join(tmp, page_name))
-                    if page_name == "shopping-list.html":
+                    unfold = "document.querySelectorAll('details').forEach(d => { d.open = true; })"
+                    if "shop" in page_name:
                         page.click("text=All runs")
-                        page.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+                        page.evaluate(unfold)
+                        page.locator("[data-act=more]").first.click()    # the lines with links
+                    page.evaluate(unfold)
                     page.wait_for_timeout(300)
                     flags = page.evaluate("['__ingredientInjection','__titleInjection','__stepInjection','__scriptInjection',"
                                           "'__linkInjection','__srcInjection'].filter(k => window[k])")
                     self.assertEqual(flags, [], page_name)
                     self.assertEqual(page.evaluate("document.querySelectorAll('img, script:not(:first-of-type)').length"), 0, page_name)
-                    self.assertEqual(page.evaluate("[...document.querySelectorAll('a[href]')].filter(a => !/^https?:/.test(a.href)).length"), 0)
+                    self.assertEqual(page.evaluate("[...document.querySelectorAll('a[href]')].filter(a => !/^(https?:|#)/.test(a.getAttribute('href')))"
+                                                   ".length"), 0, page_name)
                     self.assertEqual(errors, [], page_name)
-                    if page_name == "oat_bowl.html":
+                    if page_name in ("oat_bowl.html", "meal-plan.html#recipe/oat_bowl"):
                         text = page.inner_text("#ing")
                         self.assertIn('onerror="window.__ingredientInjection=1"', text)   # shown literally
                         self.assertIn(QUOTES, text)

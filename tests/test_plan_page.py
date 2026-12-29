@@ -733,15 +733,16 @@ class Layout(PageCase):
 
     def test_nothing_is_wider_than_a_small_phone(self):
         page = self.open(viewport={"width": 320, "height": 640})
-        for spacing in ("normal", ".07em"):                                 # the page uses the system's font: some are this much wider
+        # the page uses the system's font, and some are much wider than others: then the amino acid table may scroll in its card
+        for spacing, scrolls in (("normal", ".chips, .sr"), (".07em", ".chips, .sr, .pq *")):
             page.evaluate("s => { document.body.style.letterSpacing = s; }", spacing)
             for route in self.VIEWS:
                 where = (route, spacing)
                 self.go(page, route)
                 self.unfold(page)
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320, where)
-                outside = page.evaluate("""[...document.querySelectorAll('#view *')].filter(e => { const r = e.getBoundingClientRect();
-                    return r.width && (r.right > 321 || r.left < -1) && !e.closest('.chips, .sr'); }).map(e => e.outerHTML.slice(0, 90))""")
+                outside = page.evaluate("""scrolls => [...document.querySelectorAll('#view *')].filter(e => { const r = e.getBoundingClientRect();
+                    return r.width && (r.right > 321 || r.left < -1) && !e.closest(scrolls); }).map(e => e.outerHTML.slice(0, 90))""", scrolls)
                 self.assertEqual(outside, [], where)
                 narrow = page.evaluate("""[...document.querySelectorAll('.txt, .what, .dishes, .loose > span:first-child, .recipes a.hue > span:nth-child(2)')]
                     .filter(e => e.checkVisibility() && e.getBoundingClientRect().width < 120).map(e => e.outerHTML.slice(0, 90))""")

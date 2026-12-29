@@ -91,12 +91,12 @@ def ref_source(k):
     return {"type": typ, "derived": year, "url": (_DGE + page) if page else None}
 
 
-REF_KCAL = {"male": 2400, "female": 1900}     # energy the B1, B2, B3 and B6 aims are scaled from
+REF_KCAL = {"male": 2300, "female": 1800}     # energy the B1, B2, B3 and B6 aims are scaled from (DGE, PAL 1.4)
 WATER_L_PER_KG = 0.035
 # The other adult age bands of the same tables, only where they differ from the 25–<51 values above. Iron for women
 # depends on menopause as well and is set in compute().
 AGE_BANDS = {
-    "19–<25": {"from": 19, "thiamin_mg": (1.3, 1.0), "niacin_mg": (16, 13)},
+    "19–<25": {"from": 19, "thiamin_mg": (1.3, 1.0), "niacin_mg": (16, 13), "kcal": {"male": 2400, "female": 1900}},
     "25–<51": {"from": 25},
     "51–<65": {"from": 51, "riboflavin_mg": (1.3, 1.0), "niacin_mg": (15, 11), "vitK_ug": (80, 65),
                "kcal": {"male": 2200, "female": 1700}, "water_l_per_kg": 0.030},

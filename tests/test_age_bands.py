@@ -42,13 +42,14 @@ class Bands(unittest.TestCase):
             self.assertEqual(at[70], at[30])
 
     def test_b_vitamins_scale_from_the_reference_energy_of_the_band(self):
-        for sex, age, reference in (("male", 58, 2200), ("female", 58, 1700), ("male", 70, 2100), ("female", 70, 1700)):
-            r = targets.compute({**LIFTER, "sex": sex, "age": age})
-            t, n = r["targets"], r["training_days"]
-            kcal = (t["training"]["kcal"] * n + t["rest"]["kcal"] * (7 - n)) / 7
-            self.assertGreater(kcal, reference)
-            b2 = t["micros"]["riboflavin_mg"]
-            self.assertAlmostEqual(b2["aim"], b2["floor"] * kcal / reference, places=2)
+        for age, references in ((22, (2400, 1900)), (30, (2300, 1800)), (58, (2200, 1700)), (70, (2100, 1700))):
+            for sex, reference in zip(("male", "female"), references):
+                r = targets.compute({**LIFTER, "sex": sex, "age": age})
+                t, n = r["targets"], r["training_days"]
+                kcal = (t["training"]["kcal"] * n + t["rest"]["kcal"] * (7 - n)) / 7
+                self.assertGreater(kcal, reference)
+                b2 = t["micros"]["riboflavin_mg"]
+                self.assertAlmostEqual(b2["aim"], b2["floor"] * kcal / reference, places=2, msg=(age, sex))
 
     def test_water_per_kg_is_lower_from_51(self):
         self.assertEqual([targets.compute({**LIFTER, "sessions": [], "age": a})["water_l"] for a in (50, 51, 70)], [2.8, 2.4, 2.4])

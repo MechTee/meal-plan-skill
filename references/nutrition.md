@@ -84,7 +84,7 @@ Athlete adjustments ("a bit higher, depending on nutrient"). On the general prof
 ones (magnesium, zinc × 1.1, sweat sodium, vitamin C 150 mg, nitrate) are left out: aim = floor.
 | Nutrient | Aim rule | Why |
 |---|---|---|
-| B1, B2, B3, B6 | floor × (kcal / reference kcal, 2 400 ♂ / 1 900 ♀ up to age 50), not below floor | requirements scale with energy turnover |
+| B1, B2, B3, B6 | floor × (kcal / reference kcal for the age, see below), not below floor | requirements scale with energy turnover |
 | Magnesium | floor × 1.2 | sweat losses, high turnover; supplement UL 250 mg applies to supplements only |
 | Zinc | phytate tier (♂ 11/14/16, ♀ 7/8/10 mg low/medium/high phytate) × 1.1 | plant-heavy diets are high-phytate; sweat losses |
 | Iron | plant-based: floor × 1.8 | non-haem iron bioavailability (IOM); menstruating athletes: screen ferritin |
@@ -115,7 +115,7 @@ Other adult ages use the same values except these (♂ / ♀, same pages and dat
 | Vitamin A µg RAE | 850 / 700 | 850 / 700 | 850 / 700 | 800 / 700 |
 | Vitamin K µg | 70 / 60 | 70 / 60 | 80 / 65 | 80 / 65 |
 | Iron ♀ mg | 16 | 16, or 14 after menopause | 16, or 14 after menopause | 14 |
-| Reference kcal for the B vitamins | 2 400 / 1 900 | 2 400 / 1 900 | 2 200 / 1 700 | 2 100 / 1 700 |
+| Reference kcal for the B vitamins | 2 400 / 1 900 | 2 300 / 1 800 | 2 200 / 1 700 | 2 100 / 1 700 |
 
 At 51–64, ask women whether they still have periods; without an answer iron stays at 16 mg and a note says so.
 From 65, protein is at least 1.0 g/kg (DGE), and a weight-loss diet is advised against below a BMI of 30, because
